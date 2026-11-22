@@ -89,11 +89,23 @@ data class PagedState<T>(
     val isInitialLoad get() = items.isEmpty() && (loading || (!endReached && error == null))
 }
 
-/** Loads pages on demand ([loadMore]) and keeps them in [state]. */
-class ServerPager<T>(private val scope: CoroutineScope, private val pageSize: Int, private val load: suspend (offset: Int) -> List<T>) {
+/**
+ * Loads pages on demand ([loadMore]) and keeps them in [state].
+ *
+ * Offset paging isn't stable: if the server's list shifts between pages (a new album under "newest", a play under
+ * "recent"/"frequent"), an item comes back on the next page too. Items already loaded are dropped by [key], since
+ * lazy lists key rows by ID and crash on duplicates; the offset counts what the server returned, not what was kept.
+ */
+class ServerPager<T>(
+        private val scope: CoroutineScope,
+        private val pageSize: Int,
+        private val key: (T) -> Any,
+        private val load: suspend (offset: Int) -> List<T>
+) {
     private val _state = MutableStateFlow(PagedState<T>())
     val state: StateFlow<PagedState<T>> = _state.asStateFlow()
     private var job: Job? = null
+    private var offset = 0
 
     fun loadMore() {
         val s = _state.value
@@ -101,8 +113,9 @@ class ServerPager<T>(private val scope: CoroutineScope, private val pageSize: In
         _state.value = s.copy(loading = true, error = null)
         job = scope.launch {
             try {
-                val page = load(s.items.size)
-                _state.update { it.copy(items = it.items + page, loading = false, endReached = page.size < pageSize) }
+                val page = load(offset)
+                offset += page.size
+                _state.update { it.copy(items = appendNew(it.items, page, key), loading = false, endReached = page.size < pageSize) }
             } catch (e: SubsonicException) {
                 _state.update { it.copy(loading = false, error = e.message) }
             }
@@ -116,9 +129,16 @@ class ServerPager<T>(private val scope: CoroutineScope, private val pageSize: In
 
     fun reset() {
         job?.cancel()
+        offset = 0
         _state.value = PagedState()
         loadMore()
     }
+}
+
+/** [items] followed by the items of [page] whose [key] isn't already there (nor earlier in [page]). */
+internal fun <T> appendNew(items: List<T>, page: List<T>, key: (T) -> Any): List<T> {
+    val seen = items.mapTo(HashSet()) { key(it) }
+    return items + page.filter { seen.add(key(it)) }
 }
 
 /** A list loaded from the server in one go. */
@@ -126,11 +146,11 @@ data class LoadState<T>(val data: T? = null, val error: String? = null)
 
 class ServerLibraryViewModel(private val subsonic: SubsonicRepository) : ViewModel() {
 
-    val songs = ServerPager(viewModelScope, SubsonicRepository.PAGE_SIZE) { subsonic.songs(it) }
+    val songs = ServerPager(viewModelScope, SubsonicRepository.PAGE_SIZE, key = { it.id }) { subsonic.songs(it) }
 
     private val _albumSort = MutableStateFlow(ServerAlbumSort.NEWEST)
     val albumSort: StateFlow<ServerAlbumSort> = _albumSort.asStateFlow()
-    val albums = ServerPager(viewModelScope, SubsonicRepository.PAGE_SIZE) { subsonic.albums(_albumSort.value, it) }
+    val albums = ServerPager(viewModelScope, SubsonicRepository.PAGE_SIZE, key = { it.id }) { subsonic.albums(_albumSort.value, it) }
 
     private val _artists = MutableStateFlow(LoadState<List<Artist>>())
     val artists: StateFlow<LoadState<List<Artist>>> = _artists.asStateFlow()

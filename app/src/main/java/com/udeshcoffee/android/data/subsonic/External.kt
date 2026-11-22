@@ -139,7 +139,7 @@ data class ArtistReleases(
 
 /** Groups getArtist's albums. [sortLibrary] orders each library group (the user's album sort). */
 fun groupReleases(all: List<Album>, artistName: String, sortLibrary: (List<Album>) -> List<Album> = { it }): ArtistReleases {
-    val (external, library) = all.partition { it.isExternal }
+    val (external, library) = all.distinctBy { it.id }.partition { it.isExternal }
     val byKind = library.groupBy { releaseKind(it, artistName) }
     var albums = byKind[ReleaseKind.ALBUM].orEmpty()
     val singles = byKind[ReleaseKind.SINGLE].orEmpty()

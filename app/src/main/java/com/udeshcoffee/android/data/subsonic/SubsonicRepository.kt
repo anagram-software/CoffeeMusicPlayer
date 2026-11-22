@@ -281,16 +281,18 @@ class SubsonicRepository(context: Context) {
 
     /**
      * The artist's most popular songs (Navidrome has them when Last.fm is set up). [artistId] is used
-     * by servers with the topSongsByArtistId extension, others match [artistName].
+     * by servers with the topSongsByArtistId extension, others match [artistName]. Distinct by ID: the
+     * server matches each popular track to a library song, and two of them (a remaster, a live version)
+     * can match the same one.
      */
     suspend fun topSongs(artistId: String, artistName: String, count: Int = 10): List<Song> =
             client().get("getTopSongs", "topSongs", SubSongs.serializer(),
-                    listOf("id" to artistId, "artist" to artistName, "count" to count)).song.toSongs()
+                    listOf("id" to artistId, "artist" to artistName, "count" to count)).song.toSongs().distinctBy { it.id }
 
     suspend fun artistInfo(artistId: String): ArtistInfo {
         val info = client().get("getArtistInfo2", "artistInfo2", SubArtistInfo.serializer(), listOf("id" to artistId, "count" to 12))
         return ArtistInfo(info.biography?.takeIf { it.isNotBlank() }, info.largeImageUrl ?: info.mediumImageUrl,
-                info.similarArtist.map { it.toArtist() })
+                info.similarArtist.map { it.toArtist() }.distinctBy { it.id })
     }
 
     suspend fun genreSongs(genre: String, offset: Int = 0, count: Int = PAGE_SIZE): List<Song> =
