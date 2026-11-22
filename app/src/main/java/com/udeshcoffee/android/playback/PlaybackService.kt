@@ -99,7 +99,6 @@ class PlaybackService : MediaLibraryService() {
                 onShuffleChanged = { prefs.edit { putBoolean(PreferenceUtil.SHUFFLE, it) } })
         session = MediaLibrarySession.Builder(this, sessionPlayer, LibraryCallback())
                 .setSessionActivity(sessionActivity)
-                .setBitmapLoader(ArtworkBitmapLoader(this))
                 .build()
 
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply {
@@ -244,18 +243,47 @@ class PlaybackService : MediaLibraryService() {
                     MediaSession.MediaItemsWithStartPosition(saved.songs.map { it.toMediaItem() }, saved.index, saved.positionMs)
                 }
 
+        override fun onSetMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
+                                     startIndex: Int, startPositionMs: Long): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            // A song picked from a list in a media browser (Android Auto): play the list from that song.
+            val single = mediaItems.singleOrNull()
+            if (single != null && QueueIds.decode(single.mediaId) != null) {
+                return scope.future {
+                    val (items, index) = browser.queue(single.mediaId) ?: throw UnsupportedOperationException("Song not found")
+                    MediaSession.MediaItemsWithStartPosition(items, index, C.TIME_UNSET)
+                }
+            }
+            return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+        }
+
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo,
-                                      params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
-                Futures.immediateFuture(LibraryResult.ofItem(this@PlaybackService.browser.root, params))
+                                      params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> {
+            val library = this@PlaybackService.browser
+            val rootParams = LibraryParams.Builder()
+                    .setOffline(params?.isOffline ?: false)
+                    .setRecent(params?.isRecent ?: false)
+                    .setSuggested(params?.isSuggested ?: false)
+                    .setExtras(library.rootExtras)
+                    .build()
+            return Futures.immediateFuture(LibraryResult.ofItem(library.root, rootParams))
+        }
 
         override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String,
-                                   page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
-                scope.future {
-                    val all = this@PlaybackService.browser.children(parentId)
-                    val from = (page * pageSize).coerceAtMost(all.size)
-                    val to = (from + pageSize).coerceAtMost(all.size)
-                    LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, to)), params)
+                                   page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val library = this@PlaybackService.browser
+            setupError()?.let { return Futures.immediateFuture(LibraryResult.ofError(it)) }
+            return scope.future {
+                val all = try {
+                    library.children(parentId)
+                } catch (e: SecurityException) {
+                    // Device music without the audio permission (granted in the app).
+                    return@future LibraryResult.ofError(SessionError(SessionError.ERROR_SESSION_SETUP_REQUIRED, getString(R.string.auto_setup_permission)))
                 }
+                val from = (page * pageSize).coerceAtMost(all.size)
+                val to = (from + pageSize).coerceAtMost(all.size)
+                LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, to)), params)
+            }
+        }
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo,
                                mediaId: String): ListenableFuture<LibraryResult<MediaItem>> =
@@ -263,6 +291,30 @@ class PlaybackService : MediaLibraryService() {
                     this@PlaybackService.browser.song(mediaId)?.let { LibraryResult.ofItem(it, null) }
                             ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
                 }
+
+        override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String,
+                              params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
+            setupError()?.let { return Futures.immediateFuture(LibraryResult.ofError(it)) }
+            scope.launch {
+                val count = try { this@PlaybackService.browser.searchResults(query).size } catch (_: SecurityException) { 0 }
+                session.notifySearchResultChanged(browser, query, count, params)
+            }
+            return Futures.immediateFuture(LibraryResult.ofVoid())
+        }
+
+        override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String,
+                                       page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+                scope.future {
+                    val all = try { this@PlaybackService.browser.searchResults(query) } catch (_: SecurityException) { emptyList() }
+                    val from = (page * pageSize).coerceAtMost(all.size)
+                    val to = (from + pageSize).coerceAtMost(all.size)
+                    LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, to)), params)
+                }
+
+        /** Why the library can't be browsed yet (no source set up in the app), or null. */
+        private fun setupError(): SessionError? =
+                if (browser.isConfigured) null
+                else SessionError(SessionError.ERROR_SESSION_SETUP_REQUIRED, getString(R.string.auto_setup_source))
     }
 
     companion object {

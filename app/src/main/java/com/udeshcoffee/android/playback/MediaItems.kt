@@ -2,7 +2,6 @@
 
 package com.udeshcoffee.android.playback
 
-import android.content.ContentUris
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import android.os.Bundle
@@ -12,7 +11,6 @@ import androidx.media3.common.MediaMetadata
 import com.udeshcoffee.android.data.subsonic.RemoteIds
 import com.udeshcoffee.android.data.subsonic.SubsonicRepository
 import com.udeshcoffee.android.model.Song
-import com.udeshcoffee.android.utils.ArtworkURI
 import com.udeshcoffee.android.utils.MediaAccess
 import org.koin.core.context.GlobalContext
 
@@ -49,7 +47,8 @@ fun Song.toMediaItem(): MediaItem {
     }
     val remote = remoteId
     val uri = if (remote != null) subsonic.streamUrl(remote)?.toUri() else MediaAccess.songUri(id)
-    val artwork = if (remote != null) subsonic.coverArtUrl(coverArt, 512)?.toUri() else ContentUris.withAppendedId(ArtworkURI, albumId)
+    // Content URIs that other apps (Android Auto, the system UI) can open; see ArtworkProvider.
+    val artwork = if (remote != null) ArtworkProvider.coverUri(coverArt) else ArtworkProvider.albumUri(albumId)
     return MediaItem.Builder()
             .setMediaId(mediaId)
             .setUri(uri)

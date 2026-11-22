@@ -88,6 +88,13 @@
             </intent-filter>
         </service>
 
+        <!-- Artwork for media sessions and browsers (Android Auto loads only content:// artwork). Read-only. -->
+        <provider
+            android:name=".playback.ArtworkProvider"
+            android:authorities="${applicationId}.artwork"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
         <!-- Offline downloads of music server songs. -->
         <service
             android:name=".playback.DownloadsService"

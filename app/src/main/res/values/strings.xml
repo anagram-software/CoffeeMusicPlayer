@@ -44,4 +44,7 @@
 
     <string name="permission_audio_required">Coffee Player needs access to your music to work.</string>
     <string name="downloads_channel_name">Downloads</string>
+    <!-- Android Auto / media browsers, before the library can be browsed. -->
+    <string name="auto_setup_source">Open Coffee Player on your phone to choose your music</string>
+    <string name="auto_setup_permission">Open Coffee Player on your phone to allow access to your music</string>
 </resources>
