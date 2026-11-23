@@ -18,6 +18,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -33,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.input.TextFieldState
@@ -141,8 +143,11 @@ private fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, sele
             text = {
                 Column {
                     options.forEach { (value, label) ->
+                        // The selectable ListItem (radio semantics), on the dialog's own surface.
                         ListItem(
+                                selected = value == selected,
                                 onClick = { onDismiss(); onSelect(value) },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent, selectedContainerColor = Color.Transparent),
                                 leadingContent = { RadioButton(selected = value == selected, onClick = null) }) { Text(label) }
                     }
                 }

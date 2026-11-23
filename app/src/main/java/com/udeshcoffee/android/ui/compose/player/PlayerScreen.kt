@@ -304,7 +304,13 @@ private fun QueueList(state: PlayerUiState, modifier: Modifier) {
                         if (state.queue.size > 1) player.removeFromQueue(index) else player.clearQueue()
                     }
                 }
-                SwipeToDismissBox(dismiss, backgroundContent = { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer)) }) {
+                // Drawn only while swiping, in the row's shape, so it doesn't show through the rounded corners.
+                val rowShape = ListItemDefaults.shapes().shape
+                SwipeToDismissBox(dismiss, backgroundContent = {
+                    if (dismiss.dismissDirection != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer, rowShape))
+                    }
+                }) {
                     ListItem(
                             onClick = { player.playAt(index) },
                             colors = if (index == state.index) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
