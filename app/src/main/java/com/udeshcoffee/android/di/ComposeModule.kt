@@ -2,7 +2,6 @@ package com.udeshcoffee.android.di
 
 import com.udeshcoffee.android.ui.compose.detail.AlbumDetailViewModel
 import com.udeshcoffee.android.ui.compose.detail.ArtistDetailViewModel
-import com.udeshcoffee.android.ui.compose.detail.FavoritesViewModel
 import com.udeshcoffee.android.ui.compose.detail.GenreDetailViewModel
 import com.udeshcoffee.android.ui.compose.detail.PlaylistAddSongsViewModel
 import com.udeshcoffee.android.ui.compose.detail.PlaylistDetailViewModel
@@ -26,13 +25,12 @@ val composeModule = module {
     viewModel { LibraryOverviewViewModel(get(), get(), get()) }
     viewModel { HomeViewModel(get(), get(), get()) }
     viewModel { ListenBrainzStatsViewModel(get(), get(), get(), get()) }
-    viewModel { FavoritesViewModel(get(), get(), get()) }
     viewModel { PlaylistsViewModel(get(), get(), get(), get()) }
     viewModel { SearchViewModel(get(), get(), get()) }
     viewModel { (albumId: Long, remoteId: String?) -> AlbumDetailViewModel(albumId, remoteId, get(), get()) }
     viewModel { (artistId: Long, name: String, remoteId: String?) -> ArtistDetailViewModel(artistId, name, remoteId, get(), get()) }
     viewModel { (genreId: Long, name: String, remote: Boolean) -> GenreDetailViewModel(genreId, name, remote, get(), get()) }
-    viewModel { (playlistId: Long, type: Int, remoteId: String?) -> PlaylistDetailViewModel(playlistId, type, remoteId, get(), get(), get()) }
+    viewModel { (playlistId: Long, type: Int, remoteId: String?) -> PlaylistDetailViewModel(playlistId, type, remoteId, get(), get(), get(), get()) }
     viewModel { (playlistId: Long) -> PlaylistAddSongsViewModel(playlistId, get()) }
     viewModel { (songId: Long) -> EditorScreenViewModel(songId, androidApplication(), get(), get()) }
     viewModel { NowPlayingViewModel(get(), get(), get(), get()) }

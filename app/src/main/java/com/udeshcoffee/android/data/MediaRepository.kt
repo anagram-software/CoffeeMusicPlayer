@@ -175,8 +175,9 @@ class MediaRepository(
     suspend fun removePlaylistItem(playlistId: Long, itemId: Long) = playlistDao.removeItem(playlistId, itemId)
 
     /** Smart playlists (most/recently played, recently added) followed by the user's playlists. */
-    fun observePlaylists(): Flow<List<Playlist>> = playlistDao.observePlaylists().map { userPlaylists ->
-        listOf(Playlist(Playlist.MOST_PLAYED), Playlist(Playlist.RECENTLY_PLAYED), Playlist(Playlist.RECENTLY_ADDED)) +
+    fun observePlaylists(): Flow<List<Playlist>> = combine(playlistDao.observePlaylists(), localDataSource.observeFavorites()) { userPlaylists, favorites ->
+        listOf(Playlist(Playlist.FAVORITES).also { it.songCount = favorites.size },
+                Playlist(Playlist.MOST_PLAYED), Playlist(Playlist.RECENTLY_PLAYED), Playlist(Playlist.RECENTLY_ADDED)) +
                 userPlaylists.map { p -> Playlist(Playlist.USER, p.id, p.name).also { it.songCount = p.songCount; it.created = p.id } }
     }
 
@@ -194,6 +195,7 @@ class MediaRepository(
                 .flowOn(Dispatchers.IO)
         Playlist.MOST_PLAYED -> statsToSongs(localDataSource.observeMostPlayedSongs())
         Playlist.RECENTLY_PLAYED -> statsToSongs(localDataSource.observeRecentlyPlayedSongs())
+        Playlist.FAVORITES -> observeFavorites()
         else -> observeRecentlyAdded()
     }
 

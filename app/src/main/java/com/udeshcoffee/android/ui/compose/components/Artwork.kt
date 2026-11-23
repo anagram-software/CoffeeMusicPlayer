@@ -41,6 +41,9 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Favorite
+import com.udeshcoffee.android.ui.compose.theme.Section
+import com.udeshcoffee.android.ui.compose.theme.SectionTheme
 import androidx.compose.material.icons.filled.NewReleases
 import com.udeshcoffee.android.model.Song
 import com.udeshcoffee.android.utils.AlbumArt
@@ -118,8 +121,14 @@ val Playlist.icon: ImageVector
         Playlist.RECENTLY_PLAYED -> Icons.Default.History
         Playlist.RECENTLY_ADDED -> Icons.Default.NewReleases
         Playlist.DOWNLOADS -> Icons.Default.DownloadDone
+        Playlist.FAVORITES -> Icons.Default.Favorite
         else -> Icons.AutoMirrored.Filled.PlaylistPlay
     }
+
+/** The Favorites playlist keeps the Favorites pink wherever it shows; other playlists use the page's accent. */
+@Composable
+fun PlaylistAccent(playlist: Playlist, content: @Composable () -> Unit) =
+        if (playlist.type == Playlist.FAVORITES) SectionTheme(Section.FAVORITES, content = content) else content()
 
 /**
  * A playlist's picture: the server's cover art for server playlists (with the playlist icon while it

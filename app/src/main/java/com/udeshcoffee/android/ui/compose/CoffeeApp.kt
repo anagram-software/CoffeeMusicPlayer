@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
@@ -57,7 +56,6 @@ import com.udeshcoffee.android.ui.compose.components.LocalDownloadedIds
 import com.udeshcoffee.android.ui.compose.components.OptionsMenuHost
 import com.udeshcoffee.android.ui.compose.detail.AlbumDetailScreen
 import com.udeshcoffee.android.ui.compose.detail.ArtistDetailScreen
-import com.udeshcoffee.android.ui.compose.detail.FavoritesScreen
 import com.udeshcoffee.android.ui.compose.detail.GenreDetailScreen
 import com.udeshcoffee.android.ui.compose.detail.PlaylistAddSongsScreen
 import com.udeshcoffee.android.ui.compose.detail.PlaylistDetailScreen
@@ -67,7 +65,6 @@ import com.udeshcoffee.android.ui.compose.library.LibraryScreen
 import com.udeshcoffee.android.ui.compose.navigation.AlbumRoute
 import com.udeshcoffee.android.ui.compose.navigation.ArtistRoute
 import com.udeshcoffee.android.ui.compose.navigation.EditorRoute
-import com.udeshcoffee.android.ui.compose.navigation.FavoritesRoute
 import com.udeshcoffee.android.ui.compose.navigation.GenreRoute
 import com.udeshcoffee.android.ui.compose.navigation.HomeRoute
 import com.udeshcoffee.android.ui.compose.navigation.PageTransitions
@@ -101,7 +98,6 @@ private data class TopLevel(val label: String, val icon: ImageVector, val route:
 
 private val topLevels = listOf(
         TopLevel("Home", Icons.Default.Home, HomeRoute, Section.HOME),
-        TopLevel("Favorites", Icons.Default.Favorite, FavoritesRoute, Section.FAVORITES),
         TopLevel("Library", Icons.Default.LibraryMusic, LibraryRoute, Section.LIBRARY),
         TopLevel("Search", Icons.Default.Search, SearchRoute, Section.SEARCH))
 
@@ -217,7 +213,6 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                                     predictivePopEnterTransition = transitions.predictivePopEnter,
                                     predictivePopExitTransition = transitions.predictivePopExit) {
                                 composable<HomeRoute> { needsSetup { HomeScreen() } }
-                                composable<FavoritesRoute> { needsSetup { FavoritesScreen() } }
                                 composable<LibraryRoute> { needsSetup { LibraryScreen() } }
                                 composable<SearchRoute> { needsSetup { SearchScreen() } }
                                 composable<SettingsRoute> { SettingsScreen() }

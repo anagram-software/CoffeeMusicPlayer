@@ -96,8 +96,8 @@ class HomeViewModel(sourceStore: MusicSourceStore, mediaRepository: MediaReposit
                 emit(HomeContent(error = e.message ?: "Couldn't reach the server"))
                 return@flow
             }
-            // Downloads can be played from too, though it isn't one of the server's playlists.
-            val playable = listOf(Playlist(Playlist.DOWNLOADS)) + home.playlists
+            // Favorites and Downloads can be played from too, though they aren't server playlists.
+            val playable = listOf(Playlist(Playlist.FAVORITES), Playlist(Playlist.DOWNLOADS)) + home.playlists
             emitAll(PlaylistPlays.plays.filterNotNull().map { plays ->
                 HomeContent(home.added, mergeRecent(home.played, playable, plays, SECTION_SIZE), home.most, home.playlists)
             })

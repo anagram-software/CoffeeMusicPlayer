@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.udeshcoffee.android.model.Playlist
 import com.udeshcoffee.android.ui.compose.LocalAppActions
 import com.udeshcoffee.android.ui.compose.components.PageBottomPadding
+import com.udeshcoffee.android.ui.compose.components.PlaylistAccent
 import com.udeshcoffee.android.ui.compose.components.PlaylistArtwork
 import com.udeshcoffee.android.ui.compose.components.icon
 import com.udeshcoffee.android.ui.compose.components.songCount
@@ -77,9 +78,11 @@ fun PlaylistsTab(viewModel: PlaylistsViewModel = koinViewModel()) {
                     onLongClick = rowAnchor.openAtTouch { actions.playlistOptions(playlist) },
                     modifier = rowAnchor.modifier,
                     leadingContent = {
-                        PlaylistArtwork(playlist, Modifier.size(40.dp)) { modifier ->
-                            Icon(playlist.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-                                    modifier = modifier.padding(6.dp))
+                        PlaylistAccent(playlist) {
+                            PlaylistArtwork(playlist, Modifier.size(40.dp)) { modifier ->
+                                Icon(playlist.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+                                        modifier = modifier.padding(6.dp))
+                            }
                         }
                     },
                     supportingContent = {

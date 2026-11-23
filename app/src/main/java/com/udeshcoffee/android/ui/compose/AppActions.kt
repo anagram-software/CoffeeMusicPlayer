@@ -36,7 +36,10 @@ import com.udeshcoffee.android.ui.compose.navigation.PlaylistRoute
 import com.udeshcoffee.android.ui.compose.navigation.SettingsRoute
 import com.udeshcoffee.android.utils.MediaAccess
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.udeshcoffee.android.ui.compose.components.SortSettings
+import com.udeshcoffee.android.ui.compose.components.sortedSongs
 
 /** What an options menu is for. */
 sealed interface OptionsTarget {
@@ -158,8 +161,12 @@ class AppActions(
         launch { menu = OptionsMenu(target(), anchor) }
     }
 
-    private suspend fun playlistSongs(playlist: Playlist): List<Song> =
-            playlist.remoteId?.let { subsonic.playlistSongs(it) } ?: mediaRepository.loadPlaylistSongs(playlist.id, playlist.type)
+    private suspend fun playlistSongs(playlist: Playlist): List<Song> = when {
+        playlist.type == Playlist.FAVORITES && isServer -> subsonic.loadStarred().sortedSongs(SortSettings.favoriteSongs.state.value)
+        playlist.type == Playlist.FAVORITES -> mediaRepository.loadPlaylistSongs(playlist.id, playlist.type).sortedSongs(SortSettings.favoriteSongs.state.value)
+        playlist.type == Playlist.DOWNLOADS -> downloads.downloadedSongs.first()
+        else -> playlist.remoteId?.let { subsonic.playlistSongs(it) } ?: mediaRepository.loadPlaylistSongs(playlist.id, playlist.type)
+    }
 
     private suspend fun albumSongs(album: Album): List<Song> =
             album.remoteId?.let { subsonic.albumSongs(it) } ?: mediaRepository.loadAlbumSongs(album.id).sortedBy { it.track }

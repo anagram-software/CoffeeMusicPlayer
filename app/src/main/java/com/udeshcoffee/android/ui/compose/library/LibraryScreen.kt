@@ -156,8 +156,8 @@ class LibraryOverviewViewModel(sourceStore: MusicSourceStore, mediaRepository: M
             emit(LoadState(error = e.message ?: "Couldn't reach the server"))
             return@flow
         }
-        // Downloads can be played from too, though it isn't one of the server's playlists.
-        val playable = listOf(Playlist(Playlist.DOWNLOADS)) + playlists
+        // Favorites and Downloads can be played from too, though they aren't server playlists.
+        val playable = listOf(Playlist(Playlist.FAVORITES), Playlist(Playlist.DOWNLOADS)) + playlists
         emitAll(PlaylistPlays.plays.filterNotNull().map { LoadState(mergeRecent(albums, playable, it, RECENT_COUNT)) })
     }
 }

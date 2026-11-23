@@ -16,6 +16,7 @@ import com.udeshcoffee.android.data.media.songsToAlbums
 import com.udeshcoffee.android.data.media.songsToArtists
 import com.udeshcoffee.android.model.Album
 import com.udeshcoffee.android.model.Artist
+import com.udeshcoffee.android.model.Playlist
 import com.udeshcoffee.android.model.Song
 import kotlinx.coroutines.flow.first
 import java.net.URLDecoder
@@ -128,7 +129,8 @@ class LibraryBrowser(
             newest.map { serverAlbum(it, GROUP_RECENT, RECENT_SUFFIX) } + allServerAlbums().map { serverAlbum(it, GROUP_ALL) }
         }
         ARTISTS -> subsonic.artists().map { serverArtist(it) }
-        PLAYLISTS -> subsonic.playlists().map { playlist ->
+        // Favorites (the server's starred songs) first, as in the app's Playlists.
+        PLAYLISTS -> listOf(browsable(SERVER_FAVORITES, Playlist(Playlist.FAVORITES).title, MediaMetadata.MEDIA_TYPE_PLAYLIST)) + subsonic.playlists().map { playlist ->
             browsable("$SERVER_PLAYLIST_PREFIX${playlist.remoteId}", playlist.title, MediaMetadata.MEDIA_TYPE_PLAYLIST) {
                 setArtworkUri(ArtworkProvider.coverUri(playlist.coverArt))
             }
@@ -149,6 +151,7 @@ class LibraryBrowser(
 
     private fun serverSongsOf(parentId: String): (suspend () -> List<MediaItem>)? = when {
         parentId == SONGS -> { -> subsonic.randomSongs(100).map { it.toMediaItem() } }
+        parentId == SERVER_FAVORITES -> { -> subsonic.loadStarred().map { it.toMediaItem() } }
         parentId.startsWith(SERVER_ALBUM_PREFIX) -> { ->
             subsonic.albumSongs(idOf(parentId, SERVER_ALBUM_PREFIX)).map { it.toMediaItem() }
         }
@@ -306,6 +309,7 @@ class LibraryBrowser(
         private const val SERVER_ALBUM_PREFIX = "server-album:"
         private const val SERVER_ARTIST_PREFIX = "server-artist:"
         private const val SERVER_PLAYLIST_PREFIX = "server-playlist:"
+        private const val SERVER_FAVORITES = "server-favorites"
         private const val SEARCH_PREFIX = "search:"
 
         /** Marks the "Recently added" copy of an album, so it has its own media ID; ignored when opened. */

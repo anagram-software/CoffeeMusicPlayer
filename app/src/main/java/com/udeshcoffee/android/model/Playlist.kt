@@ -47,6 +47,10 @@ class Playlist(val type: Int, var id: Long = 0, var title: String = "",
                 id = 2000
                 title = "Downloads"
             }
+            FAVORITES -> {
+                id = 2002
+                title = "Favorites"
+            }
         }
     }
 
@@ -58,5 +62,7 @@ class Playlist(val type: Int, var id: Long = 0, var title: String = "",
         const val USER = 3
         /** Music server songs downloaded for offline listening (server source only). */
         const val DOWNLOADS = 4
+        /** Favorite songs: favorited in the app on the device, starred on a music server. */
+        const val FAVORITES = 5
     }
 }

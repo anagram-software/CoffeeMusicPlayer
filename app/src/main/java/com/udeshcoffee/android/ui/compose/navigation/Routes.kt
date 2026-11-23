@@ -4,7 +4,6 @@ import kotlinx.serialization.Serializable
 
 // Top-level destinations (navigation bar / rail).
 @Serializable object HomeRoute
-@Serializable object FavoritesRoute
 @Serializable object LibraryRoute
 @Serializable object SearchRoute
 

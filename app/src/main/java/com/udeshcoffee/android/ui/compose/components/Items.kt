@@ -167,7 +167,7 @@ fun ArtistCard(artist: Artist, onClick: () -> Unit, onLongClick: () -> Unit, onP
                 tintKey = artistTintKey(artist), tintLoad = { artistTintModel(artist) })
 
 @Composable
-fun PlaylistCard(playlist: Playlist, onClick: () -> Unit, onLongClick: () -> Unit, onPlay: () -> Unit, modifier: Modifier = Modifier) =
+fun PlaylistCard(playlist: Playlist, onClick: () -> Unit, onLongClick: () -> Unit, onPlay: () -> Unit, modifier: Modifier = Modifier) = PlaylistAccent(playlist) {
         MediaCard(playlist.title, playlist.songCount?.let { songCount(it) } ?: "Playlist", onClick, onLongClick, onPlay,
                 artwork = { m ->
                     PlaylistArtwork(playlist, m, MaterialTheme.shapes.extraSmall) { fallback ->
@@ -179,6 +179,7 @@ fun PlaylistCard(playlist: Playlist, onClick: () -> Unit, onLongClick: () -> Uni
                     }
                 },
                 modifier = modifier, tintKey = playlist.coverArt?.let { CoverArt(it) })
+}
 
 /** A "Recently played" card: an album (just its artist: a song count would only count the played songs) or a playlist. */
 @Composable

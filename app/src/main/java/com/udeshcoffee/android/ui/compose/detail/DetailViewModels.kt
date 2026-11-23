@@ -216,18 +216,31 @@ class PlaylistDetailViewModel(
         private val remoteId: String?,
         private val mediaRepository: MediaRepository,
         private val subsonic: SubsonicRepository,
-        downloads: DownloadRepository
+        downloads: DownloadRepository,
+        sourceStore: MusicSourceStore
 ) : SourceAwareViewModel() {
 
     /** Server playlists reload after edits. Their entries carry their position as [Song.playlistSongId]. */
     private val remoteSongs = MutableStateFlow<List<Song>?>(null)
 
-    /** Playlists keep their own order; Downloads (stored on the device, so it works offline) is newest first. */
+    /**
+     * Playlists keep their own order; Downloads (stored on the device, so it works offline) is newest
+     * first; Favorites (the app's on the device, stars on a server) follows its sort setting.
+     */
     val songs: StateFlow<List<Song>?> = when {
+        type == Playlist.FAVORITES -> combine(favorites(sourceStore.isServer), SortSettings.favoriteSongs.state) { songs, sort -> songs.sortedSongs(sort) }
         type == Playlist.DOWNLOADS -> downloads.downloadedSongs
         remoteId != null -> remoteSongs
         else -> mediaRepository.observePlaylistSongs(playlistId, type)
     }.stateIn(this, null)
+
+    private fun favorites(isServer: Boolean): Flow<List<Song>> = if (isServer) {
+        // Reload when stars change elsewhere (e.g. from the player).
+        combine(reload, subsonic.starredIds.map { it.size }.distinctUntilChanged()) { _, _ -> }.mapLatest {
+            _error.value = null
+            try { subsonic.loadStarred() } catch (e: SubsonicException) { _error.value = e.message; emptyList() }
+        }.distinctUntilChanged()
+    } else mediaRepository.observeFavorites()
 
     init {
         if (remoteId != null) viewModelScope.launch {
@@ -282,24 +295,10 @@ class PlaylistAddSongsViewModel(private val playlistId: Long, private val mediaR
     }
 }
 
-/** Favorites: device songs favorited in the app, or songs starred on the server (by [MusicSource]). */
-class FavoritesViewModel(sourceStore: MusicSourceStore, mediaRepository: MediaRepository, subsonic: SubsonicRepository) : SourceAwareViewModel() {
-    private val favorites: Flow<List<Song>> = if (sourceStore.isServer) {
-        // Reload when stars change elsewhere (e.g. from the player).
-        combine(reload, subsonic.starredIds.map { it.size }.distinctUntilChanged()) { _, _ -> }.mapLatest {
-            _error.value = null
-            try { subsonic.loadStarred() } catch (e: SubsonicException) { _error.value = e.message; emptyList() }
-        }.distinctUntilChanged()
-    } else mediaRepository.observeFavorites()
-
-    val songs: StateFlow<List<Song>?> =
-            combine(favorites, SortSettings.favoriteSongs.state) { songs, sort -> songs.sortedSongs(sort) }.stateIn(this, null)
-}
-
 /**
- * Playlists of the current [MusicSource]: the app's own (including the automatic ones built from
- * play stats) on the device; on a server, Downloads (offline songs, shown even when the server
- * can't be reached) followed by the server's. Null while loading.
+ * Playlists of the current [MusicSource]: the app's own (including Favorites and the automatic ones
+ * built from play stats) on the device; on a server, Favorites (starred songs), Downloads (offline
+ * songs, shown even when the server can't be reached), then the server's. Null while loading.
  */
 class PlaylistsViewModel(
         sourceStore: MusicSourceStore,
@@ -317,8 +316,9 @@ class PlaylistsViewModel(
     }
 
     private val unsorted: Flow<List<Playlist>> = if (isServer) {
-        combine(serverPlaylists, downloads.downloadedIds) { server, downloaded ->
-            listOf(Playlist(Playlist.DOWNLOADS).also { it.songCount = downloaded.size }) + server
+        combine(serverPlaylists, downloads.downloadedIds, subsonic.starredIds) { server, downloaded, starred ->
+            listOf(Playlist(Playlist.FAVORITES).also { it.songCount = starred.size },
+                    Playlist(Playlist.DOWNLOADS).also { it.songCount = downloaded.size }) + server
         }
     } else mediaRepository.observePlaylists()
 
@@ -330,6 +330,8 @@ class PlaylistsViewModel(
 
     init {
         viewModelScope.launch(Dispatchers.IO) { PlaylistPlays.load() }
+        // The Favorites count comes from the server's stars.
+        if (isServer) viewModelScope.launch { subsonic.ensureStarredLoaded() }
     }
 }
 

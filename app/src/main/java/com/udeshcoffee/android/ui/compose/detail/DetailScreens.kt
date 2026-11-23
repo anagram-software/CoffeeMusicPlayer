@@ -127,6 +127,7 @@ import com.udeshcoffee.android.ui.compose.components.icon
 import com.udeshcoffee.android.utils.AlbumArt
 import com.udeshcoffee.android.utils.artistImageFile
 import com.udeshcoffee.android.ui.compose.theme.ArtworkTint
+import com.udeshcoffee.android.ui.compose.theme.SectionTheme
 import com.udeshcoffee.android.ui.compose.theme.rememberArtworkSeed
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
@@ -611,31 +612,6 @@ fun GenreDetailScreen(genreId: Long, name: String, remote: Boolean = false) {
     }
 }
 
-// ---------------- Favorites ----------------
-
-@Composable
-fun FavoritesScreen(viewModel: FavoritesViewModel = koinViewModel()) {
-    val songs by viewModel.songs.collectAsStateWithLifecycle()
-    val error by viewModel.error.collectAsStateWithLifecycle()
-    val sort by SortSettings.favoriteSongs.state.collectAsStateWithLifecycle()
-    val currentId = rememberCurrentSongId()
-    TopLevelScaffold("Favorites", actions = {
-        SortMenu(SortSettings.favoriteSongs.group(SongSortOptions, sort))
-        CollectionMenuButton("Favorites", songs.orEmpty())
-    }) { padding ->
-        when {
-            songs == null -> Loading()
-            songs!!.isEmpty() && error != null -> Column(Modifier.padding(padding)) { ServerNotice("Couldn't load favorites: $error", viewModel::retry) }
-            songs!!.isEmpty() -> EmptyState("Songs you favorite appear here", Modifier.padding(padding), Icons.Default.FavoriteBorder)
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-                error?.let { item { ServerNotice("Couldn't load favorites: $it", viewModel::retry) } }
-                item { PlayButtons(songs!!) }
-                songItems(songs!!, currentId)
-            }
-        }
-    }
-}
-
 // ---------------- Playlist ----------------
 
 @Composable
@@ -643,6 +619,11 @@ fun PlaylistDetailScreen(playlistId: Long, type: Int, title: String, remoteId: S
     val viewModel: PlaylistDetailViewModel = koinViewModel(key = "playlist:$type:$playlistId") { parametersOf(playlistId, type, remoteId) }
     val songs by viewModel.songs.collectAsStateWithLifecycle()
     // Header art: the server playlist's cover (by its cover art ID, which changes with the artwork), else its first song's artwork.
+    // Favorites keeps the Favorites pink (and its heart) instead of taking its first song's colours.
+    if (type == Playlist.FAVORITES) {
+        SectionTheme(Section.FAVORITES) { PlaylistDetailContent(viewModel, null, playlistId, type, title, remoteId, readonly) }
+        return
+    }
     val artwork = remoteId?.let { CoverArt(coverArt ?: it) } ?: songs?.firstOrNull()?.artworkData()
     ArtworkTint(rememberArtworkSeed(artwork)) { PlaylistDetailContent(viewModel, artwork, playlistId, type, title, remoteId, readonly) }
 }
@@ -662,7 +643,11 @@ private fun PlaylistDetailContent(viewModel: PlaylistDetailViewModel, artwork: A
         // Picking from the device library only fits device playlists; server playlists get songs via "Add to playlist".
         if (isUser && remoteId == null) IconButton(onClick = { actions.openPlaylistAddSongs(playlist) }) { Icon(Icons.Default.Add, contentDescription = "Add songs") }
         // Server playlists download for offline listening; the Downloads list offers removing them all.
-        if (remoteId != null || type == Playlist.DOWNLOADS) DownloadButton(songs.orEmpty())
+        if (type == Playlist.FAVORITES) {
+            val sort by SortSettings.favoriteSongs.state.collectAsStateWithLifecycle()
+            SortMenu(SortSettings.favoriteSongs.group(SongSortOptions, sort))
+        }
+        if (remoteId != null || type == Playlist.DOWNLOADS || (type == Playlist.FAVORITES && actions.isServer)) DownloadButton(songs.orEmpty())
         val anchor = rememberOptionsAnchor()
         IconButton(onClick = anchor.open { actions.playlistPageOptions(playlist, songs.orEmpty()) }, modifier = anchor.modifier) {
             Icon(Icons.Default.MoreVert, contentDescription = "More options")
@@ -699,6 +684,7 @@ private fun PlaylistDetailContent(viewModel: PlaylistDetailViewModel, artwork: A
                 list.isEmpty() -> item {
                     Text(when {
                         type == Playlist.DOWNLOADS -> "Downloaded songs appear here. Download songs, albums and playlists from their options."
+                        type == Playlist.FAVORITES -> "Songs you favorite appear here"
                         remoteId != null -> "Add songs with \"Add to playlist\" in a song's options"
                         isUser -> "Add songs with the + button"
                         else -> "Nothing here yet"

@@ -31,7 +31,7 @@ private const val DURATION = 300
 private const val FADE_OUT = 90 // the outgoing page is gone after the first ~30%
 private val SlideDistance = 30.dp
 
-private val topLevelRoutes = listOf(HomeRoute::class, FavoritesRoute::class, LibraryRoute::class, SearchRoute::class)
+private val topLevelRoutes = listOf(HomeRoute::class, LibraryRoute::class, SearchRoute::class)
 
 /** One of the navigation bar's destinations. */
 fun NavDestination.isTopLevel() = topLevelRoutes.any { hasRoute(it) }
