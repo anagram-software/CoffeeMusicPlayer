@@ -67,6 +67,12 @@ fun SettingsScreen() {
             Header("ListenBrainz")
             ListenBrainzSettings()
 
+            // Coffee Recs reads the music server's library, so it's only for the server source.
+            if (isServer) {
+                Header("Recommendations")
+                RecsSettings()
+            }
+
             Header("About")
             ListItem(onClick = { dialog = "whatsnew" }) { Text("What's new") }
             ListItem(onClick = { dialog = "licences" }) { Text("Open source licences") }

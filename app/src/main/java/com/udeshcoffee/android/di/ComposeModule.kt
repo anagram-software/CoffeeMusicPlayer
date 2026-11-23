@@ -18,6 +18,9 @@ import com.udeshcoffee.android.ui.compose.player.NowPlayingViewModel
 import org.koin.android.ext.koin.androidApplication
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
+import com.udeshcoffee.android.data.recs.RecCategory
+import com.udeshcoffee.android.ui.compose.discover.DiscoverCategoryViewModel
+import com.udeshcoffee.android.ui.compose.discover.DiscoverViewModel
 
 /** ViewModels of the Compose UI. Parameterised ones take their IDs via parametersOf(...). */
 val composeModule = module {
@@ -36,4 +39,6 @@ val composeModule = module {
     viewModel { NowPlayingViewModel(get(), get(), get(), get()) }
     viewModel { LyricsViewModel(get(), get(), get()) }
     viewModel { ServerLibraryViewModel(get()) }
+    viewModel { DiscoverViewModel(get()) }
+    viewModel { (category: RecCategory) -> DiscoverCategoryViewModel(category, get()) }
 }

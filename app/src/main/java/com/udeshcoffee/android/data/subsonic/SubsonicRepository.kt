@@ -306,8 +306,8 @@ class SubsonicRepository(context: Context) {
     suspend fun randomSongs(size: Int = 200): List<Song> =
             client().get("getRandomSongs", "randomSongs", SubSongs.serializer(), listOf("size" to size)).song.toSongs()
 
-    suspend fun search(query: String): ServerSearchResults {
-        val r = search3(query, songCount = 50, albumCount = 20, artistCount = 20)
+    suspend fun search(query: String, songCount: Int = 50, albumCount: Int = 20, artistCount: Int = 20): ServerSearchResults {
+        val r = search3(query, songCount = songCount, albumCount = albumCount, artistCount = artistCount)
         return ServerSearchResults(r.song.toSongs(), r.album.map { it.toAlbum() }, r.artist.map { it.toArtist() })
     }
 

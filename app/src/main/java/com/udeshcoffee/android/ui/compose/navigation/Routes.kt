@@ -6,6 +6,8 @@ import kotlinx.serialization.Serializable
 @Serializable object HomeRoute
 @Serializable object LibraryRoute
 @Serializable object SearchRoute
+/** Recommendations from Coffee Recs (music server source only). */
+@Serializable object DiscoverRoute
 
 // Opened from the top app bar of the top-level screens.
 @Serializable object SettingsRoute
@@ -13,6 +15,8 @@ import kotlinx.serialization.Serializable
 // Detail screens.
 /** A Library category's list; [category] is a [com.udeshcoffee.android.ui.compose.library.LibraryCategory] name. */
 @Serializable data class LibraryCategoryRoute(val category: String)
+/** A Discover section's whole list; [category] is a [com.udeshcoffee.android.data.recs.RecCategory] name. */
+@Serializable data class DiscoverCategoryRoute(val category: String)
 // remoteId / remote: the item is on the music server (Subsonic IDs; server genres go by name).
 /** [coverArt]: the server's cover art ID when known (it changes when the artwork does, unlike [remoteId]). */
 @Serializable data class AlbumRoute(val albumId: Long, val title: String, val remoteId: String? = null, val coverArt: String? = null)

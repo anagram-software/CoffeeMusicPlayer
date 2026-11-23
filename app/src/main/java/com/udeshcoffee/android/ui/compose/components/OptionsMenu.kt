@@ -144,6 +144,7 @@ fun OptionsMenuHost(actions: AppActions) {
                 val groups = when (val target = menu.target) {
                     is OptionsTarget.ForSong -> songActions(target, actions)
                     is OptionsTarget.ForCollection -> collectionActions(target, actions)
+                    is OptionsTarget.Custom -> target.groups.map { group -> group.map { MenuAction(it.icon, it.label, onClick = it.onClick) } }
                 }.filter { it.isNotEmpty() }
                 // Long menus scroll on short screens.
                 Column(Modifier.verticalScroll(rememberScrollState())) {

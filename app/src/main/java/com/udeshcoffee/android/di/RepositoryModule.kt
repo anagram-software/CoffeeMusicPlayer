@@ -14,6 +14,7 @@ import com.udeshcoffee.android.data.local.LocalDatabase
 import com.udeshcoffee.android.playback.PlayerConnection
 import com.udeshcoffee.android.playback.QueueStore
 import org.koin.dsl.module
+import com.udeshcoffee.android.data.recs.CoffeeRecs
 
 /**
 * Created by Udathari on 1/14/2018.
@@ -39,6 +40,8 @@ val repositoryModule = module {
     single { SubsonicRepository(get()) }
 
     single { ListenBrainzAccount(get()) }
+
+    single { CoffeeRecs(get(), get()) }
 
     single { ListenBrainzScrobbler(get(), get(), get(), get()) }
 

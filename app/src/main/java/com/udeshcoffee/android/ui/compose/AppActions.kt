@@ -19,6 +19,8 @@ import com.udeshcoffee.android.data.subsonic.externalProvider
 import com.udeshcoffee.android.ui.compose.library.LibraryCategory
 import com.udeshcoffee.android.utils.PlaylistPlays
 import com.udeshcoffee.android.ui.compose.navigation.LibraryCategoryRoute
+import com.udeshcoffee.android.ui.compose.navigation.DiscoverCategoryRoute
+import com.udeshcoffee.android.data.recs.RecCategory
 import com.udeshcoffee.android.ui.compose.components.songCount
 import com.udeshcoffee.android.data.subsonic.SubsonicRepository
 import com.udeshcoffee.android.extensions.connectedPlayer
@@ -50,6 +52,8 @@ sealed interface OptionsTarget {
      */
     data class ForCollection(val title: String, val songs: List<Song>, val playlist: Playlist? = null,
                              val extras: List<OptionsExtra> = emptyList(), val fromPlaylistPage: Boolean = false) : OptionsTarget
+    /** A menu of its own actions, in groups (for items that aren't songs, such as recommendations). */
+    data class Custom(val groups: List<List<OptionsExtra>>) : OptionsTarget
 }
 
 /** A page-specific entry in an options menu. */
@@ -188,6 +192,7 @@ class AppActions(
     fun collectionOptions(title: String, songs: List<Song>, extras: List<OptionsExtra> = emptyList()) {
         menu = OptionsMenu(OptionsTarget.ForCollection(title, songs, extras = extras), menuAnchor)
     }
+    fun customOptions(groups: List<List<OptionsExtra>>) { menu = OptionsMenu(OptionsTarget.Custom(groups), menuAnchor) }
     /** Options for the open playlist page (deleting the playlist goes back). */
     fun playlistPageOptions(playlist: Playlist, songs: List<Song>) {
         menu = OptionsMenu(OptionsTarget.ForCollection(playlist.title, songs, playlist.takeIf { it.type == Playlist.USER },
@@ -215,6 +220,7 @@ class AppActions(
         open(ArtistRoute(song.artistId, song.artistName, song.artistRemoteId))
     }
     fun openLibraryCategory(category: LibraryCategory) = open(LibraryCategoryRoute(category.name))
+    fun openDiscoverCategory(category: RecCategory) = open(DiscoverCategoryRoute(category.name))
     fun openGenre(genre: Genre) = open(GenreRoute(genre.id, genre.name, genre.remote))
     fun openPlaylist(playlist: Playlist) = open(PlaylistRoute(playlist.id, playlist.type, playlist.title, playlist.remoteId, playlist.readonly, playlist.coverArt))
     fun openPlaylistAddSongs(playlist: Playlist) = open(PlaylistAddSongsRoute(playlist.id, playlist.title))

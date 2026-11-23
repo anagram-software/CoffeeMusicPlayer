@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
@@ -73,6 +74,11 @@ import com.udeshcoffee.android.ui.compose.navigation.LibraryRoute
 import com.udeshcoffee.android.ui.compose.navigation.PlaylistAddSongsRoute
 import com.udeshcoffee.android.ui.compose.navigation.PlaylistRoute
 import com.udeshcoffee.android.ui.compose.navigation.SearchRoute
+import com.udeshcoffee.android.ui.compose.navigation.DiscoverRoute
+import com.udeshcoffee.android.ui.compose.navigation.DiscoverCategoryRoute
+import com.udeshcoffee.android.ui.compose.discover.DiscoverScreen
+import com.udeshcoffee.android.ui.compose.discover.DiscoverCategoryScreen
+import com.udeshcoffee.android.data.recs.RecCategory
 import com.udeshcoffee.android.ui.compose.navigation.SettingsRoute
 import com.udeshcoffee.android.ui.compose.player.MiniPlayer
 import com.udeshcoffee.android.ui.compose.player.PlayerScreen
@@ -93,11 +99,19 @@ import com.udeshcoffee.android.ui.compose.library.LibraryCategory
 import com.udeshcoffee.android.ui.compose.library.LibraryCategoryScreen
 import com.udeshcoffee.android.ui.compose.navigation.LibraryCategoryRoute
 import org.koin.compose.koinInject
+import com.udeshcoffee.android.data.recs.CoffeeRecs
 
 private data class TopLevel(val label: String, val icon: ImageVector, val route: Any, val section: Section)
 
-private val topLevels = listOf(
+private const val DISCOVER_LABEL = "Discover"
+
+/**
+ * The navigation bar's destinations. Discover needs the music server (Coffee Recs reads its
+ * library) and can be turned off by the user.
+ */
+private fun topLevels(showDiscover: Boolean) = listOfNotNull(
         TopLevel("Home", Icons.Default.Home, HomeRoute, Section.HOME),
+        TopLevel(DISCOVER_LABEL, Icons.Default.Explore, DiscoverRoute, Section.DISCOVER).takeIf { showDiscover },
         TopLevel("Library", Icons.Default.LibraryMusic, LibraryRoute, Section.LIBRARY),
         TopLevel("Search", Icons.Default.Search, SearchRoute, Section.SEARCH))
 
@@ -125,6 +139,10 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                 scope.launch { if (expand) playerSheet.expand() else playerSheet.collapse() }
             }
         }
+        // The source is read once (switching it restarts the activity task); Discover can be turned off and on any time.
+        val recs: CoffeeRecs = koinInject()
+        val discoverHidden by recs.discoverHidden.collectAsStateWithLifecycle()
+        val topLevels = remember(discoverHidden) { topLevels(sourceStore.isServer && !discoverHidden) }
         // Until a music source is set up, open Settings (sign-in form) over Home and keep the music screens empty.
         val configured = remember { sourceStore.isConfigured }
         var setupOpened by rememberSaveable { mutableStateOf(false) }
@@ -147,9 +165,11 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
         val backStack by navController.currentBackStackEntryAsState()
         val destination = backStack?.destination
         // Detail screens keep the section they were opened from highlighted.
-        var currentTop by rememberSaveable { mutableIntStateOf(0) }
-        topLevels.indexOfFirst { top -> destination?.hierarchy?.any { it.hasRoute(top.route::class) } == true }
-                .takeIf { it >= 0 }?.let { currentTop = it }
+        // Kept by label, as the tabs can change (Discover turned on or off).
+        var currentTopLabel by rememberSaveable { mutableStateOf(topLevels[0].label) }
+        topLevels.firstOrNull { top -> destination?.hierarchy?.any { it.hasRoute(top.route::class) } == true }
+                ?.let { currentTopLabel = it.label }
+        val currentTop = topLevels.indexOfFirst { it.label == currentTopLabel }.coerceAtLeast(0)
         /*
          * Each tab keeps its own back stack. Switching to another tab saves the current tab's pages
          * (detail pages and Settings included) and restores where the other tab was. Pressing the tab
@@ -167,13 +187,26 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
             } else {
                 transitions.onTabPressed()
                 // The restored page may be a detail page, which doesn't identify its tab: set it here.
-                currentTop = index
+                currentTopLabel = topLevels[index].label
                 navController.navigate(root) {
                     popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                     launchSingleTop = true
                     restoreState = true
                 }
             }
+        }
+        // Discover turned off (from its own page or Settings): leave its tab for Home and forget its pages.
+        LaunchedEffect(discoverHidden) {
+            if (!discoverHidden) return@LaunchedEffect
+            if (currentTopLabel == DISCOVER_LABEL) {
+                transitions.onTabPressed()
+                currentTopLabel = topLevels[0].label
+                navController.navigate(HomeRoute) {
+                    popUpTo(navController.graph.findStartDestination().id)
+                    launchSingleTop = true
+                }
+            }
+            navController.clearBackStack(DiscoverRoute)
         }
         // Accent for the page: its own for Settings, the editor and playlists, else the section it was opened from.
         val section = when {
@@ -215,6 +248,8 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                                 composable<HomeRoute> { needsSetup { HomeScreen() } }
                                 composable<LibraryRoute> { needsSetup { LibraryScreen() } }
                                 composable<SearchRoute> { needsSetup { SearchScreen() } }
+                                composable<DiscoverRoute> { needsSetup { DiscoverScreen() } }
+                                composable<DiscoverCategoryRoute> { DiscoverCategoryScreen(RecCategory.valueOf(it.toRoute<DiscoverCategoryRoute>().category)) }
                                 composable<SettingsRoute> { SettingsScreen() }
                                 composable<LibraryCategoryRoute> { LibraryCategoryScreen(LibraryCategory.valueOf(it.toRoute<LibraryCategoryRoute>().category)) }
                                 composable<AlbumRoute> { val r = it.toRoute<AlbumRoute>(); AlbumDetailScreen(r.albumId, r.title, r.remoteId, r.coverArt) }
