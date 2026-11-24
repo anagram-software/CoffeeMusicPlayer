@@ -1,0 +1,308 @@
+package xyz.udesh.coffeemusic.ui.compose
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.vector.ImageVector
+import xyz.udesh.coffeemusic.ui.compose.components.OptionsAnchor
+import androidx.navigation.NavController
+import xyz.udesh.coffeemusic.data.DataRepository
+import xyz.udesh.coffeemusic.data.MediaRepository
+import xyz.udesh.coffeemusic.data.download.DownloadRepository
+import xyz.udesh.coffeemusic.data.subsonic.SubsonicException
+import xyz.udesh.coffeemusic.data.subsonic.externalProvider
+import xyz.udesh.coffeemusic.ui.compose.library.LibraryCategory
+import xyz.udesh.coffeemusic.utils.PlaylistPlays
+import xyz.udesh.coffeemusic.ui.compose.navigation.LibraryCategoryRoute
+import xyz.udesh.coffeemusic.ui.compose.navigation.DiscoverCategoryRoute
+import xyz.udesh.coffeemusic.data.recs.RecCategory
+import xyz.udesh.coffeemusic.ui.compose.components.songCount
+import xyz.udesh.coffeemusic.data.subsonic.SubsonicRepository
+import xyz.udesh.coffeemusic.extensions.connectedPlayer
+import xyz.udesh.coffeemusic.model.Album
+import xyz.udesh.coffeemusic.model.Artist
+import xyz.udesh.coffeemusic.model.Genre
+import xyz.udesh.coffeemusic.model.Playlist
+import xyz.udesh.coffeemusic.model.Song
+import xyz.udesh.coffeemusic.ui.compose.navigation.AlbumRoute
+import xyz.udesh.coffeemusic.ui.compose.navigation.ArtistRoute
+import xyz.udesh.coffeemusic.ui.compose.navigation.EditorRoute
+import xyz.udesh.coffeemusic.ui.compose.navigation.GenreRoute
+import xyz.udesh.coffeemusic.ui.compose.navigation.PlaylistAddSongsRoute
+import xyz.udesh.coffeemusic.ui.compose.navigation.PlaylistRoute
+import xyz.udesh.coffeemusic.ui.compose.navigation.SettingsRoute
+import xyz.udesh.coffeemusic.utils.MediaAccess
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import xyz.udesh.coffeemusic.ui.compose.components.SortSettings
+import xyz.udesh.coffeemusic.ui.compose.components.sortedSongs
+
+/** What an options menu is for. */
+sealed interface OptionsTarget {
+    data class ForSong(val song: Song, val playlist: Playlist? = null) : OptionsTarget
+    /**
+     * [playlist]: a user playlist, offering rename and delete ([fromPlaylistPage]: deleting leaves its page).
+     * [extras]: page-specific actions, shown as the menu's last group (an artist's image, for example).
+     */
+    data class ForCollection(val title: String, val songs: List<Song>, val playlist: Playlist? = null,
+                             val extras: List<OptionsExtra> = emptyList(), val fromPlaylistPage: Boolean = false) : OptionsTarget
+    /** A menu of its own actions, in groups (for items that aren't songs, such as recommendations). */
+    data class Custom(val groups: List<List<OptionsExtra>>) : OptionsTarget
+}
+
+/** A page-specific entry in an options menu. */
+data class OptionsExtra(val icon: ImageVector, val label: String, val onClick: () -> Unit)
+
+/** An open options menu, shown by the app scaffold at [anchor] (window coordinates; see [OptionsAnchor]). */
+data class OptionsMenu(val target: OptionsTarget, val anchor: Rect)
+
+/** A dialog shown by the app scaffold. */
+sealed interface AppDialog {
+    data class AddToPlaylist(val songs: List<Song>, val excludePlaylistId: Long? = null) : AppDialog
+    /** [onServer]: create it on the music server (the songs must be server songs). */
+    data class NewPlaylist(val songs: List<Song>, val onServer: Boolean) : AppDialog
+    data class RenamePlaylist(val playlist: Playlist) : AppDialog
+    data class DeletePlaylist(val playlist: Playlist, val goBack: Boolean) : AppDialog
+    /** Confirms removing the downloaded (or downloading) copies of [songs]. */
+    data class RemoveDownloads(val songs: List<Song>) : AppDialog
+}
+
+/**
+ * App-wide actions available to every screen through [LocalAppActions]: playback, navigation,
+ * and the shared song/collection options and playlist dialogs.
+ */
+class AppActions(
+        private val context: Context,
+        /** The music source is the server (see MusicSourceStore); new playlists go there. */
+        val isServer: Boolean,
+        private val navController: NavController,
+        private val scope: CoroutineScope,
+        private val dataRepository: DataRepository,
+        private val mediaRepository: MediaRepository,
+        private val subsonic: SubsonicRepository,
+        private val downloads: DownloadRepository,
+        val snackbar: SnackbarHostState,
+        /** Deletes songs from the device (asks for consent; implemented by the activity). */
+        private val onDeleteSongs: (List<Song>) -> Unit,
+        /** Expands or collapses the full player. */
+        val setPlayerExpanded: (Boolean) -> Unit
+) {
+    var menu by mutableStateOf<OptionsMenu?>(null)
+    /** Where the next options menu opens, set by [OptionsAnchor] just before the opening action runs. */
+    internal var menuAnchor: Rect = Rect.Zero
+    var dialog by mutableStateOf<AppDialog?>(null)
+
+    // Playback
+    fun play(songs: List<Song>, index: Int = 0) {
+        if (songs.isNotEmpty()) connectedPlayer()?.setQueue(songs, index, true)
+    }
+
+    fun shuffle(songs: List<Song>) = play(songs.shuffled())
+
+    // Offline downloads (music server songs only)
+    fun download(songs: List<Song>) {
+        val server = songs.filter { it.isRemote }
+        if (server.isEmpty()) return
+        downloads.download(server)
+        message(if (server.size == 1) "Downloading ${server[0].title}" else "Downloading ${server.size} songs")
+    }
+
+    /** Asks first when finished downloads would be deleted; stopping unfinished ones needs no confirmation. */
+    fun removeDownloads(songs: List<Song>) {
+        val done = downloads.downloadedIds.value
+        if (songs.any { it.remoteId in done }) {
+            dialog = AppDialog.RemoveDownloads(songs)
+        } else {
+            downloads.remove(songs)
+            message("Stopped downloading")
+        }
+    }
+
+    fun applyRemoveDownloads(songs: List<Song>) {
+        downloads.remove(songs)
+        message(if (songs.size == 1) "Removed download" else "Removed downloads")
+    }
+
+    fun queue(songs: List<Song>, next: Boolean) {
+        if (songs.isEmpty()) return
+        connectedPlayer()?.addToQueue(songs, next)
+        message(if (next) "Playing next" else "Added to queue")
+    }
+
+    fun playAlbum(album: Album) = launch { play(albumSongs(album)) }
+    fun playArtist(artist: Artist) = launch { play(artistSongs(artist)) }
+    fun shuffleArtist(artist: Artist) = launch { shuffle(artistSongs(artist)) }
+
+    /** Has the server (Octo-Fiesta) download an album's streaming-provider tracks into the library. */
+    fun addAlbumToLibrary(albumId: String, title: String, missing: List<Song>) = launch {
+        if (missing.isEmpty()) return@launch
+        subsonic.addAlbumToLibrary(albumId, missing)
+        val provider = externalProvider(missing.first().remoteId) ?: "the streaming service"
+        message("Adding \"$title\": downloading ${songCount(missing.size)} from $provider")
+    }
+    fun albumOptions(album: Album) = showMenu { OptionsTarget.ForCollection(album.title, albumSongs(album)) }
+    fun artistOptions(artist: Artist) = showMenu { OptionsTarget.ForCollection(artist.name, artistSongs(artist)) }
+    fun genreOptions(genre: Genre) = showMenu {
+        OptionsTarget.ForCollection(genre.name, if (genre.remote) subsonic.genreSongs(genre.name) else mediaRepository.loadGenreSongs(genre.id))
+    }
+    fun playPlaylist(playlist: Playlist) = launch {
+        play(playlistSongs(playlist))
+        PlaylistPlays.record(playlist)
+    }
+    fun playlistOptions(playlist: Playlist) = showMenu {
+        OptionsTarget.ForCollection(playlist.title, playlistSongs(playlist), playlist.takeIf { it.type == Playlist.USER })
+    }
+
+    /** Opens an options menu at the current [menuAnchor] (captured now, as loading the songs may take a moment). */
+    private fun showMenu(target: suspend () -> OptionsTarget) {
+        val anchor = menuAnchor
+        launch { menu = OptionsMenu(target(), anchor) }
+    }
+
+    private suspend fun playlistSongs(playlist: Playlist): List<Song> = when {
+        playlist.type == Playlist.FAVORITES && isServer -> subsonic.loadStarred().sortedSongs(SortSettings.favoriteSongs.state.value)
+        playlist.type == Playlist.FAVORITES -> mediaRepository.loadPlaylistSongs(playlist.id, playlist.type).sortedSongs(SortSettings.favoriteSongs.state.value)
+        playlist.type == Playlist.DOWNLOADS -> downloads.downloadedSongs.first()
+        else -> playlist.remoteId?.let { subsonic.playlistSongs(it) } ?: mediaRepository.loadPlaylistSongs(playlist.id, playlist.type)
+    }
+
+    private suspend fun albumSongs(album: Album): List<Song> =
+            album.remoteId?.let { subsonic.albumSongs(it) } ?: mediaRepository.loadAlbumSongs(album.id).sortedBy { it.track }
+
+    private suspend fun artistSongs(artist: Artist): List<Song> =
+            artist.remoteId?.let { subsonic.artistSongs(it) } ?: mediaRepository.loadArtistSongs(artist.id)
+
+    /** Runs [block], reporting music server failures as a message instead of crashing. */
+    private fun launch(block: suspend () -> Unit) = scope.launch {
+        try {
+            block()
+        } catch (e: SubsonicException) {
+            message(e.message ?: "Couldn't reach the music server")
+        }
+    }
+
+    // Menus and dialogs
+    fun songOptions(song: Song, playlist: Playlist? = null) { menu = OptionsMenu(OptionsTarget.ForSong(song, playlist), menuAnchor) }
+    fun collectionOptions(title: String, songs: List<Song>, extras: List<OptionsExtra> = emptyList()) {
+        menu = OptionsMenu(OptionsTarget.ForCollection(title, songs, extras = extras), menuAnchor)
+    }
+    fun customOptions(groups: List<List<OptionsExtra>>) { menu = OptionsMenu(OptionsTarget.Custom(groups), menuAnchor) }
+    /** Options for the open playlist page (deleting the playlist goes back). */
+    fun playlistPageOptions(playlist: Playlist, songs: List<Song>) {
+        menu = OptionsMenu(OptionsTarget.ForCollection(playlist.title, songs, playlist.takeIf { it.type == Playlist.USER },
+                fromPlaylistPage = true), menuAnchor)
+    }
+    fun addToPlaylist(songs: List<Song>, excludePlaylistId: Long? = null) { if (songs.isNotEmpty()) dialog = AppDialog.AddToPlaylist(songs, excludePlaylistId) }
+    fun newPlaylist(songs: List<Song> = emptyList()) { dialog = AppDialog.NewPlaylist(songs, onServer = isServer) }
+    fun renamePlaylist(playlist: Playlist) { dialog = AppDialog.RenamePlaylist(playlist) }
+    fun deletePlaylist(playlist: Playlist, goBack: Boolean = false) { dialog = AppDialog.DeletePlaylist(playlist, goBack) }
+
+    // Navigation
+    private fun open(route: Any) {
+        setPlayerExpanded(false)
+        navController.navigate(route) { launchSingleTop = true }
+    }
+
+    fun openAlbum(album: Album) = open(AlbumRoute(album.id, album.title, album.remoteId, album.coverArt))
+    fun openAlbum(song: Song) {
+        if (song.isRemote && song.albumRemoteId == null) return
+        open(AlbumRoute(song.albumId, song.albumName, song.albumRemoteId))
+    }
+    fun openArtist(artist: Artist) = open(ArtistRoute(artist.id, artist.name, artist.remoteId, artist.coverArt))
+    fun openArtist(song: Song) {
+        if (song.isRemote && song.artistRemoteId == null) return
+        open(ArtistRoute(song.artistId, song.artistName, song.artistRemoteId))
+    }
+    fun openLibraryCategory(category: LibraryCategory) = open(LibraryCategoryRoute(category.name))
+    fun openDiscoverCategory(category: RecCategory) = open(DiscoverCategoryRoute(category.name))
+    fun openGenre(genre: Genre) = open(GenreRoute(genre.id, genre.name, genre.remote))
+    fun openPlaylist(playlist: Playlist) = open(PlaylistRoute(playlist.id, playlist.type, playlist.title, playlist.remoteId, playlist.readonly, playlist.coverArt))
+    fun openPlaylistAddSongs(playlist: Playlist) = open(PlaylistAddSongsRoute(playlist.id, playlist.title))
+    fun openSettings() = open(SettingsRoute)
+    fun openEditor(song: Song) = open(EditorRoute(song.id))
+    fun back() = navController.popBackStack()
+
+    // Song actions
+    fun deleteSongs(songs: List<Song>) = onDeleteSongs(songs)
+
+    /** Device songs are favorited in the app's database; server songs are starred on the server. */
+    fun toggleFavorite(song: Song) = launch {
+        val remote = song.remoteId
+        val added = if (remote != null) {
+            val star = remote !in subsonic.starredIds.value
+            subsonic.setStarred(listOf(remote), star)
+            star
+        } else dataRepository.toggleFavorite(song.id)
+        message(if (added) "Added to favorites" else "Removed from favorites")
+    }
+
+    fun addToFavorites(songs: List<Song>) = launch {
+        val (remote, local) = songs.partition { it.isRemote }
+        if (local.isNotEmpty()) dataRepository.addToFavorites(local)
+        subsonic.setStarred(remote.mapNotNull { it.remoteId }, true)
+        message("Added to favorites")
+    }
+
+    fun share(song: Song) {
+        val intent = Intent(Intent.ACTION_SEND)
+                .setType("audio/*")
+                .putExtra(Intent.EXTRA_STREAM, MediaAccess.songUri(song.id))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(intent, "Share song").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    // Playlist edits. Device playlists hold device songs, server playlists hold server songs
+    // (with one music source at a time, songs from the other kind only show up by accident).
+    fun createPlaylist(name: String, songs: List<Song>, onServer: Boolean = false) = launch {
+        val usable = songs.filter { it.isRemote == onServer }
+        if (onServer) subsonic.createPlaylist(name, usable.mapNotNull { it.remoteId })
+        else {
+            val id = mediaRepository.addPlaylist(name)
+            if (usable.isNotEmpty()) mediaRepository.addToPlaylist(id, usable)
+        }
+        message(skippedNote(if (songs.isEmpty()) "Created $name" else "Added to $name", songs.size - usable.size))
+    }
+
+    fun addSongsToPlaylist(playlist: Playlist, songs: List<Song>) = launch {
+        val remote = playlist.remoteId
+        val usable = songs.filter { it.isRemote == (remote != null) }
+        if (remote != null) subsonic.addToPlaylist(remote, usable.mapNotNull { it.remoteId })
+        else mediaRepository.addToPlaylist(playlist.id, usable)
+        message(skippedNote("Added to ${playlist.title}", songs.size - usable.size))
+    }
+
+    private fun skippedNote(text: String, skipped: Int) = when (skipped) {
+        0 -> text
+        1 -> "$text (1 song skipped)"
+        else -> "$text ($skipped songs skipped)"
+    }
+
+    /** Removes one entry from a user playlist ([Song.playlistSongId]: the entry ID, or the position for server playlists). */
+    fun removeFromPlaylist(playlist: Playlist, song: Song) = launch {
+        val remote = playlist.remoteId
+        if (remote != null) subsonic.removeFromPlaylist(remote, song.playlistSongId.toInt())
+        else mediaRepository.removePlaylistItem(playlist.id, song.playlistSongId)
+    }
+
+    fun applyRename(playlist: Playlist, name: String) = launch {
+        playlist.remoteId?.let { subsonic.renamePlaylist(it, name) } ?: mediaRepository.renamePlaylist(playlist.id, name)
+    }
+
+    fun applyDelete(playlist: Playlist, goBack: Boolean) = launch {
+        playlist.remoteId?.let { subsonic.deletePlaylist(it) } ?: mediaRepository.deletePlaylist(playlist.id)
+        message("Deleted ${playlist.title}")
+        if (goBack) back()
+    }
+
+    fun message(text: String) {
+        scope.launch { snackbar.showSnackbar(text) }
+    }
+}
+
+val LocalAppActions = staticCompositionLocalOf<AppActions> { error("AppActions not provided") }

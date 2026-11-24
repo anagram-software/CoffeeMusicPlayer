@@ -6,4 +6,4 @@
     android:previewImage="@drawable/preview_big_widget"
     android:resizeMode="horizontal"
     android:updatePeriodMillis="86400000"
-    android:configure="com.udeshcoffee.android.widget.AppWidgetConfigureActivity"/>
+    android:configure="xyz.udesh.coffeemusic.widget.AppWidgetConfigureActivity"/>

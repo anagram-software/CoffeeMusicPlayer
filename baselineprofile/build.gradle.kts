@@ -7,7 +7,7 @@ plugins {
 //   ./gradlew :app:generateBaselineProfile      (needs an API 33+ emulator or device)
 //   ./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest
 android {
-    namespace = "com.udeshcoffee.android.baselineprofile"
+    namespace = "xyz.udesh.coffeemusic.baselineprofile"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }

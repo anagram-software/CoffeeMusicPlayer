@@ -7,5 +7,5 @@
     android:initialLayout="@layout/widget_medium"
     android:resizeMode="horizontal"
     android:widgetCategory="keyguard|home_screen"
-    android:configure="com.udeshcoffee.android.widget.AppWidgetConfigureActivity">
+    android:configure="xyz.udesh.coffeemusic.widget.AppWidgetConfigureActivity">
 </appwidget-provider>

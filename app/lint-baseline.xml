@@ -7,7 +7,7 @@
         errorLine1="        val wallpaperDrawable = try { wallpaperManager.drawable } catch (e: SecurityException) { null }"
         errorLine2="                                      ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/widget/AppWidgetConfigureActivity.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/widget/AppWidgetConfigureActivity.kt"
             line="95"
             column="39"/>
     </issue>
@@ -18,7 +18,7 @@
         errorLine1="                val id = cursor.getLong(cursor.getColumnIndex(MediaStore.Audio.Genres.Members.ALBUM_ID))"
         errorLine2="                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/model/Genre.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/model/Genre.kt"
             line="31"
             column="41"/>
     </issue>
@@ -29,7 +29,7 @@
         errorLine1="        val relativeLayout = findViewById&lt;View>(R.id.widget_layout_holder)"
         errorLine2="                                                ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/widget/AppWidgetConfigureActivity.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/widget/AppWidgetConfigureActivity.kt"
             line="128"
             column="49"/>
     </issue>
@@ -40,7 +40,7 @@
         errorLine1="        val artView = findViewById&lt;ImageView>(R.id.album_art)"
         errorLine2="                                              ~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/widget/AppWidgetConfigureActivity.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/widget/AppWidgetConfigureActivity.kt"
             line="129"
             column="47"/>
     </issue>
@@ -51,7 +51,7 @@
         errorLine1="        val line1 = findViewById&lt;TextView>(R.id.text1)"
         errorLine2="                                           ~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/widget/AppWidgetConfigureActivity.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/widget/AppWidgetConfigureActivity.kt"
             line="130"
             column="44"/>
     </issue>
@@ -62,7 +62,7 @@
         errorLine1="        val line2 = findViewById&lt;TextView>(R.id.text2)"
         errorLine2="                                           ~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/widget/AppWidgetConfigureActivity.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/widget/AppWidgetConfigureActivity.kt"
             line="131"
             column="44"/>
     </issue>
@@ -73,7 +73,7 @@
         errorLine1="        val line3 = findViewById&lt;TextView>(R.id.text3)"
         errorLine2="                                           ~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/widget/AppWidgetConfigureActivity.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/widget/AppWidgetConfigureActivity.kt"
             line="132"
             column="44"/>
     </issue>
@@ -84,7 +84,7 @@
         errorLine1="        val prevBtn = findViewById&lt;ImageButton>(R.id.prev_button)"
         errorLine2="                                                ~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/widget/AppWidgetConfigureActivity.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/widget/AppWidgetConfigureActivity.kt"
             line="133"
             column="49"/>
     </issue>
@@ -95,7 +95,7 @@
         errorLine1="        val playBtn = findViewById&lt;ImageButton>(R.id.play_button)"
         errorLine2="                                                ~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/widget/AppWidgetConfigureActivity.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/widget/AppWidgetConfigureActivity.kt"
             line="134"
             column="49"/>
     </issue>
@@ -106,7 +106,7 @@
         errorLine1="        val nextBtn = findViewById&lt;ImageButton>(R.id.next_button)"
         errorLine2="                                                ~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/widget/AppWidgetConfigureActivity.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/widget/AppWidgetConfigureActivity.kt"
             line="135"
             column="49"/>
     </issue>
@@ -502,7 +502,7 @@
         errorLine1="            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT &amp;&amp; loudnessenhancer != null)"
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="184"
             column="24"/>
     </issue>
@@ -513,7 +513,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="189"
             column="17"/>
     </issue>
@@ -524,7 +524,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="242"
             column="13"/>
     </issue>
@@ -535,7 +535,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="330"
             column="13"/>
     </issue>
@@ -1192,7 +1192,7 @@
         errorLine1="            val editor = PreferenceManager.getDefaultSharedPreferences(this).edit()"
         errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/widget/AppWidgetConfigureActivity.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/widget/AppWidgetConfigureActivity.kt"
             line="201"
             column="26"/>
     </issue>
@@ -1203,7 +1203,7 @@
         errorLine1="                    sharedPreferences.edit().putBoolean(EQUALIZER_ENABLED_PREF, value).apply()"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="63"
             column="21"/>
     </issue>
@@ -1214,7 +1214,7 @@
         errorLine1="                sharedPreferences.edit().putBoolean(BASSBOOST_ENABLED_PREF, value).apply()"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="83"
             column="17"/>
     </issue>
@@ -1225,7 +1225,7 @@
         errorLine1="                sharedPreferences.edit().putBoolean(VIRTUALIZER_ENABLED_PREF, value).apply()"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="103"
             column="17"/>
     </issue>
@@ -1236,7 +1236,7 @@
         errorLine1="                    sharedPreferences.edit().putBoolean(PRESETREVERB_ENABLED_PREF, value).apply()"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="117"
             column="21"/>
     </issue>
@@ -1247,7 +1247,7 @@
         errorLine1="                sharedPreferences.edit().putBoolean(LOUDNESSENHANCER_ENABLED_PREF, value).apply()"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="130"
             column="17"/>
     </issue>
@@ -1258,7 +1258,7 @@
         errorLine1="            sharedPreferences.edit().putInt(EQUALIZER_PRESET_PREF, value).apply()"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="140"
             column="13"/>
     </issue>
@@ -1269,7 +1269,7 @@
         errorLine1="            sharedPreferences.edit().putInt(BASSBOOST_STRENGTH_PREF, value.toInt()).apply()"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="155"
             column="13"/>
     </issue>
@@ -1280,7 +1280,7 @@
         errorLine1="            sharedPreferences.edit().putInt(VIRTUALIZER_STRENGTH_PREF, value.toInt()).apply()"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="167"
             column="13"/>
     </issue>
@@ -1291,7 +1291,7 @@
         errorLine1="            sharedPreferences.edit().putInt(PRESETREVERB_PRESET_PREF, value.toInt()).apply()"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="179"
             column="13"/>
     </issue>
@@ -1302,7 +1302,7 @@
         errorLine1="                sharedPreferences.edit().putInt(LOUDNESSENHANCER_STRENGTH_PREF, value.toInt()).apply()"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="192"
             column="17"/>
     </issue>
@@ -1313,7 +1313,7 @@
         errorLine1="        sharedPreferences.edit().putInt(EQUALIZER_FQ_PREFIX + band, amount.toInt()).apply()"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/service/AudioFXHelper.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/service/AudioFXHelper.kt"
             line="311"
             column="9"/>
     </issue>
@@ -1324,7 +1324,7 @@
         errorLine1="            mPrefs.edit().putInt(Key.SONGS, value).apply()"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/SortManager.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/SortManager.kt"
             line="92"
             column="13"/>
     </issue>
@@ -1335,7 +1335,7 @@
         errorLine1="            mPrefs.edit().putInt(Key.ALBUMS, value).apply()"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/SortManager.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/SortManager.kt"
             line="98"
             column="13"/>
     </issue>
@@ -1346,7 +1346,7 @@
         errorLine1="            mPrefs.edit().putInt(Key.ARTISTS, value).apply()"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/SortManager.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/SortManager.kt"
             line="104"
             column="13"/>
     </issue>
@@ -1357,7 +1357,7 @@
         errorLine1="            mPrefs.edit().putInt(Key.FOLDERS, value).apply()"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/SortManager.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/SortManager.kt"
             line="110"
             column="13"/>
     </issue>
@@ -1368,7 +1368,7 @@
         errorLine1="            mPrefs.edit().putInt(Key.ALBUM_SONGS, value).apply()"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/SortManager.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/SortManager.kt"
             line="116"
             column="13"/>
     </issue>
@@ -1379,7 +1379,7 @@
         errorLine1="            mPrefs.edit().putInt(Key.ARTIST_SONGS, value).apply()"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/SortManager.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/SortManager.kt"
             line="122"
             column="13"/>
     </issue>
@@ -1390,7 +1390,7 @@
         errorLine1="            mPrefs.edit().putInt(Key.ARTIST_ALBUMS, value).apply()"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/SortManager.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/SortManager.kt"
             line="128"
             column="13"/>
     </issue>
@@ -1401,7 +1401,7 @@
         errorLine1="            mPrefs.edit().putInt(Key.GENRE_SONGS, value).apply()"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/SortManager.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/SortManager.kt"
             line="134"
             column="13"/>
     </issue>
@@ -1412,7 +1412,7 @@
         errorLine1="            mPrefs.edit().putInt(Key.GENRE_ALBUMS, value).apply()"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/SortManager.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/SortManager.kt"
             line="140"
             column="13"/>
     </issue>
@@ -1423,7 +1423,7 @@
         errorLine1="            mPrefs.edit().putInt(Key.FOLDER_SONGS, value).apply()"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/SortManager.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/SortManager.kt"
             line="146"
             column="13"/>
     </issue>
@@ -1434,7 +1434,7 @@
         errorLine1="            mPrefs.edit().putInt(Key.FAVORITES_SONGS, value).apply()"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/SortManager.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/SortManager.kt"
             line="152"
             column="13"/>
     </issue>
@@ -1445,7 +1445,7 @@
         errorLine1="        mPrefs.edit().putBoolean(key, ascending).apply()"
         errorLine2="        ~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/SortManager.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/SortManager.kt"
             line="327"
             column="9"/>
     </issue>
@@ -1500,7 +1500,7 @@
         errorLine1="val collator : Collator = Collator.getInstance(Locale.getDefault())"
         errorLine2="                                               ~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/udeshcoffee/android/utils/CompareUtils.kt"
+            file="src/main/java/xyz/udesh/coffeemusic/utils/CompareUtils.kt"
             line="10"
             column="48"/>
     </issue>

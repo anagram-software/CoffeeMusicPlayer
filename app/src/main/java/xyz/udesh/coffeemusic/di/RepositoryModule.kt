@@ -1,0 +1,58 @@
+package xyz.udesh.coffeemusic.di
+
+import androidx.room.Room
+import xyz.udesh.coffeemusic.data.DataRepository
+import xyz.udesh.coffeemusic.data.MediaRepository
+import xyz.udesh.coffeemusic.data.source.MusicSourceStore
+import xyz.udesh.coffeemusic.data.download.DownloadRepository
+import xyz.udesh.coffeemusic.ui.MusicSourceSwitcher
+import xyz.udesh.coffeemusic.data.subsonic.SubsonicRepository
+import xyz.udesh.coffeemusic.data.metabrainz.ListenBrainzAccount
+import xyz.udesh.coffeemusic.data.metabrainz.ListenBrainzScrobbler
+import xyz.udesh.coffeemusic.data.local.LocalDataSource
+import xyz.udesh.coffeemusic.data.local.LocalDatabase
+import xyz.udesh.coffeemusic.playback.PlayerConnection
+import xyz.udesh.coffeemusic.playback.QueueStore
+import org.koin.dsl.module
+import xyz.udesh.coffeemusic.data.recs.CoffeeRecs
+
+/**
+* Created by Udathari on 1/14/2018.
+*/
+val repositoryModule = module {
+
+    // One database instance for the whole app. All queries run off the main thread (suspend/Flow DAOs).
+    single {
+        Room.databaseBuilder(get(), LocalDatabase::class.java, "CoffeePlayer.db")
+            .build()
+    }
+
+    factory { get<LocalDatabase>().dataDao() }
+
+    factory { get<LocalDatabase>().playlistDao() }
+
+    single { LocalDataSource(get(), get(), get()) }
+
+    single { DataRepository(get(), get()) }
+
+    single { MediaRepository(get(), get()) }
+
+    single { SubsonicRepository(get()) }
+
+    single { ListenBrainzAccount(get()) }
+
+    single { CoffeeRecs(get(), get()) }
+
+    single { ListenBrainzScrobbler(get(), get(), get(), get()) }
+
+    single { MusicSourceStore(get(), get()) }
+
+    single { DownloadRepository(get(), get()) }
+
+    single { MusicSourceSwitcher(get(), get(), get(), get(), get(), get()) }
+
+    single { QueueStore(get(), get(), get()) }
+
+    single { PlayerConnection(get(), get(), get()) }
+
+}

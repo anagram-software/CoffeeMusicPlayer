@@ -18,13 +18,13 @@ val localProperties = Properties().apply {
 fun secret(name: String): String = "\"${localProperties.getProperty(name, "")}\""
 
 android {
-    namespace = "com.udeshcoffee.android"
+    namespace = "xyz.udesh.coffeemusic"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
-        applicationId = "com.udeshcoffee.android"
+        applicationId = "xyz.udesh.coffeemusic"
         minSdk = 26
         targetSdk = 37
         versionCode = 35

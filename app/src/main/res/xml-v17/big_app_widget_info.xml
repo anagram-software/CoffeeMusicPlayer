@@ -8,4 +8,4 @@
     android:resizeMode="horizontal"
     android:updatePeriodMillis="86400000"
     android:widgetCategory="home_screen|keyguard"
-    android:configure="com.udeshcoffee.android.widget.AppWidgetConfigureActivity"/>
+    android:configure="xyz.udesh.coffeemusic.widget.AppWidgetConfigureActivity"/>

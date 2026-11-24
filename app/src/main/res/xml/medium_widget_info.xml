@@ -6,5 +6,5 @@
     android:previewImage="@drawable/preview_medium_widget"
     android:initialLayout="@layout/widget_medium"
     android:resizeMode="horizontal"
-    android:configure="com.udeshcoffee.android.widget.AppWidgetConfigureActivity">
+    android:configure="xyz.udesh.coffeemusic.widget.AppWidgetConfigureActivity">
 </appwidget-provider>

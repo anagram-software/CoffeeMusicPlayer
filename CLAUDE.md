@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Coffee Music Player: an Android local-music player (package `com.udeshcoffee.android`, published on the Play Store). Single `:app` module, mostly Kotlin with a few legacy Java files. minSdk 26, compileSdk 37.1 (`release(37) { minorApiLevel = 1 }`, required by Compose 1.13), targetSdk 37.
+Coffee Music Player: an Android local-music player (package `xyz.udesh.coffeemusic`, published on the Play Store). Single `:app` module, mostly Kotlin with a few legacy Java files. minSdk 26, compileSdk 37.1 (`release(37) { minorApiLevel = 1 }`, required by Compose 1.13), targetSdk 37.
 
 **No backward compatibility.** Everything since "Modernize build system (Phase 0)" is a new version with breaking changes: every install is a fresh install, with no upgrade path from the Play Store release. Don't write migrations or compatibility code (database, preferences, saved queue, server data); the Room schema stays at version 1 until this version ships.
 
@@ -19,7 +19,7 @@ Gradle 9.9 wrapper, AGP 9.5 (built-in Kotlin, no `kotlin-android` plugin), Kotli
 ./gradlew installDebug
 ./gradlew lintDebug                                                   # fails only on issues not in app/lint-baseline.xml
 ./gradlew test                                                        # JVM unit tests
-./gradlew :app:testDebugUnitTest --tests 'com.udeshcoffee.android.playback.QueueOrderTest'   # single test class (plain `test` rejects --tests)
+./gradlew :app:testDebugUnitTest --tests 'xyz.udesh.coffeemusic.playback.QueueOrderTest'   # single test class (plain `test` rejects --tests)
 ./gradlew :app:connectedDebugAndroidTest                              # instrumented tests (emulator/device; reinstalls the app, wiping its data)
 ./gradlew assembleRelease                                             # R8-minified, unsigned
 ./gradlew :app:generateBaselineProfile                                # regenerate the baseline profile (API 33+ emulator/device)
