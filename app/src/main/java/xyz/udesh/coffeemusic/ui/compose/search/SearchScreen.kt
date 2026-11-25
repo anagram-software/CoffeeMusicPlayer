@@ -1,5 +1,7 @@
 package xyz.udesh.coffeemusic.ui.compose.search
 
+import xyz.udesh.coffeemusic.ui.compose.components.rememberScaffoldFocus
+import xyz.udesh.coffeemusic.ui.compose.components.ScaffoldFocusContent
 import xyz.udesh.coffeemusic.ui.compose.components.PageLoadingIndicator
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -65,8 +67,10 @@ fun SearchScreen(viewModel: SearchViewModel = koinViewModel()) {
     val actions = LocalAppActions.current
     val currentId = rememberCurrentSongId()
 
+    val focus = rememberScaffoldFocus()
     Scaffold(topBar = {
         TopAppBar(
+                modifier = focus.topBar,
                 actions = { SettingsButton() },
                 title = {
                     TextField(
@@ -89,8 +93,10 @@ fun SearchScreen(viewModel: SearchViewModel = koinViewModel()) {
             r.searching -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
             r.error != null -> Text(r.error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(padding).padding(16.dp))
             query.isNotBlank() && r.isEmpty -> EmptyState("No results for \"$query\"", Modifier.padding(padding), Icons.Default.Search)
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-                results(r.artists, r.albums, r.songs, currentId, actions)
+            else -> ScaffoldFocusContent(focus, padding) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+                    results(r.artists, r.albums, r.songs, currentId, actions)
+                }
             }
         }
     }

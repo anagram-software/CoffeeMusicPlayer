@@ -23,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
-import com.materialkolor.DynamicMaterialExpressiveTheme
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -44,24 +43,24 @@ private val FallbackLight = lightColorScheme(primary = CoffeeBrown, secondary = 
  * App theme. With a [seedColor] (taken from the playing song's artwork) the whole colour scheme
  * is generated from it; otherwise Material You wallpaper colours (Android 12+) or the app palette.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class) // materialkolor's DynamicMaterialExpressiveTheme
 @Composable
 fun CoffeeTheme(seedColor: Color? = null, darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    if (seedColor != null) {
-        // TonalSpot keeps the artwork's hue (materialkolor's expressive default shifts it).
-        DynamicMaterialExpressiveTheme(seedColor = seedColor, motionScheme = MotionScheme.expressive(), isDark = darkTheme,
-                style = PaletteStyle.TonalSpot, specVersion = ColorSpec.SpecVersion.Default, animate = true,
-                typography = AppTypography, content = content)
-        return
-    }
     val context = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        darkTheme -> FallbackDark
-        else -> FallbackLight
+    val scheme = remember(seedColor, darkTheme) {
+        when {
+            // TonalSpot keeps the artwork's hue (materialkolor's expressive default shifts it).
+            seedColor != null -> dynamicColorScheme(seedColor, darkTheme, style = PaletteStyle.TonalSpot,
+                    specVersion = ColorSpec.SpecVersion.Default)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            darkTheme -> FallbackDark
+            else -> FallbackLight
+        }
     }
-    MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), typography = AppTypography, content = content)
+    // One theme call whatever the seed: switching between two theme composables would rebuild
+    // everything inside (the whole app, losing every page's state) when the first song starts.
+    MaterialExpressiveTheme(colorScheme = animateColorScheme(scheme), motionScheme = MotionScheme.expressive(),
+            typography = AppTypography, content = content)
 }
 
 /** A seed colour extracted from [song]'s artwork, or null while loading / without artwork. */

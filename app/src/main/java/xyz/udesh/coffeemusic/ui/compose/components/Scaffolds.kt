@@ -61,10 +61,12 @@ fun TopLevelScaffold(
         content: @Composable (PaddingValues) -> Unit
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val focus = rememberScaffoldFocus()
     Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
                 TopAppBar(
+                        modifier = focus.topBar,
                         title = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 SectionPill(title)
@@ -81,7 +83,7 @@ fun TopLevelScaffold(
                         scrollBehavior = scrollBehavior)
             },
             floatingActionButton = floatingActionButton,
-            content = content)
+            content = { padding -> ScaffoldFocusContent(focus, padding) { content(padding) } })
 }
 
 /** Opens Settings; the last action in every section page's top app bar. */

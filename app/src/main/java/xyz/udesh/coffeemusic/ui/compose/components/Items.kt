@@ -25,6 +25,14 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Card
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalRippleThemeConfiguration
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.border
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -136,8 +144,18 @@ fun MediaCard(
 ) {
     val container = rememberCardTint(tintKey, CardDefaults.cardColors().containerColor, tintLoad ?: { tintKey })
     val anchor = rememberOptionsAnchor()
-    Card(modifier.then(anchor.modifier).combinedClickable(onClick = onClick, onLongClick = anchor.openAtTouch(onLongClick)),
+    // D-pad focus: a border in the card's shape, in place of the ripple's rectangular focus ring.
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    val shape = CardDefaults.shape
+    CompositionLocalProvider(LocalRippleThemeConfiguration provides NoFocusRing) {
+    Card(modifier.then(anchor.modifier)
+            .then(if (focused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .combinedClickable(interactionSource = interactions, indication = ripple(),
+                    onClick = onClick, onLongClick = anchor.openAtTouch(onLongClick)),
+            shape = shape,
             colors = CardDefaults.cardColors(containerColor = container, contentColor = MaterialTheme.colorScheme.onSurface)) {
+      CompositionLocalProvider(LocalRippleThemeConfiguration provides FocusRing) {
         Box {
             artwork(Modifier.fillMaxWidth().aspectRatio(1f))
             // White with a dark icon whatever the page's accent, so it reads on any artwork.
@@ -151,6 +169,8 @@ fun MediaCard(
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+      }
+    }
     }
 }
 

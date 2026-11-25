@@ -46,6 +46,7 @@ CI (`.github/workflows/ci.yml`) runs debug + release builds, lint and unit tests
 - Activities are drawn edge to edge (`enableEdgeToEdge()`). Compose screens get insets from `Scaffold`/`safeDrawingPadding`; the View-based widget config screen uses `padForSystemBars()` (`extensions/InsetsExtensions.kt`).
 - Back handling uses `OnBackPressedCallback` (predictive back is enabled); call `onBackPressedDispatcher.onBackPressed()`, not `onBackPressed()`.
 - PendingIntents are `FLAG_IMMUTABLE`.
+- **Android TV** is supported (leanback launcher, `tv_banner`, touchscreen not required), so every screen must work with a D-pad (`ui/compose/components/Focus.kt`). Ripples draw a focus ring (`FocusRing`, provided in `CoffeeApp`). Each NavHost page takes focus when it opens (`FocusPage`; tab presses leave it on the tab). Scaffolds put `ScaffoldFocus.topBar` on the top bar and `ScaffoldFocusContent` around the content, because content laid out under the bar would otherwise send Down from the bar to the navigation rail. The open player keeps focus inside it. Touch-only gestures need a D-pad alternative (`rememberNoTouchscreen()`, e.g. the queue's remove button); gate focus behaviour on `isKeyboardNavigation()`.
 - Home-screen widget buttons send media key events to Media3's `MediaButtonReceiver` (explicit, immutable PendingIntents with distinct request codes).
 
 ## Architecture

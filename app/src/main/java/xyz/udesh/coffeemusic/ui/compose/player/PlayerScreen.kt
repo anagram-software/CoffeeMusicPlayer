@@ -73,6 +73,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import xyz.udesh.coffeemusic.ui.compose.components.rememberNoTouchscreen
+import xyz.udesh.coffeemusic.ui.compose.components.isKeyboardNavigation
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,15 +100,23 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 /**
  * Full-screen player, shown in [PlayerSheetHost], which handles dragging down and back to collapse.
  * [onCollapse] returns to the mini player (close button, or when the queue empties).
+ * [initialFocus] goes on the play/pause button, which takes D-pad focus when the player opens.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(onCollapse: () -> Unit, viewModel: NowPlayingViewModel = koinViewModel()) {
+fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, viewModel: NowPlayingViewModel = koinViewModel()) {
     val state by rememberPlayerState()
     val song = state.song
     var showQueue by remember { mutableStateOf(false) }
     // Back leaves the queue first; otherwise the sheet's predictive back collapses the player.
     BackHandler(enabled = showQueue) { showQueue = false }
+    // D-pad: the button that opened the queue is gone; put focus back on play/pause when it closes.
+    val keyboard = isKeyboardNavigation()
+    var queueWasShown by remember { mutableStateOf(false) }
+    LaunchedEffect(showQueue) {
+        if (showQueue) queueWasShown = true
+        else if (queueWasShown && keyboard) runCatching { initialFocus?.requestFocus() }
+    }
     // Collapse only when the queue is really gone, not on transient null songs during track changes.
     LaunchedEffect(state.connected, state.queue.isEmpty()) { if (state.connected && state.queue.isEmpty()) onCollapse() }
     song ?: return
@@ -149,12 +163,12 @@ fun PlayerScreen(onCollapse: () -> Unit, viewModel: NowPlayingViewModel = koinVi
             if (wide) {
                 Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
                     ArtOrLyrics(song, showLyrics, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
-                    Column(Modifier.weight(1f)) { Controls(state, song, viewModel, showLyrics, lyricsAvailable) { showQueue = true } }
+                    Column(Modifier.weight(1f)) { Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true } }
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.SpaceEvenly) {
                     ArtOrLyrics(song, showLyrics, Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(1f))
-                    Controls(state, song, viewModel, showLyrics, lyricsAvailable) { showQueue = true }
+                    Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true }
                 }
             }
         }
@@ -170,7 +184,8 @@ private fun ArtOrLyrics(song: Song, showLyrics: Boolean, modifier: Modifier) {
 }
 
 @Composable
-private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingViewModel, showLyrics: Boolean, lyricsAvailable: Boolean, onQueue: () -> Unit) {
+private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingViewModel, showLyrics: Boolean, lyricsAvailable: Boolean,
+        initialFocus: FocusRequester?, onQueue: () -> Unit) {
     val player: PlayerConnection = koinInject()
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     val position by remember(song.id, state.isPlaying) { player.progress(250) }.collectAsState(initial = player.currentPosition)
@@ -203,7 +218,12 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
         Slider(
                 state = slider,
                 onValueChange = { seeking = true; seekValue = it },
-                onValueChangeFinished = { player.currentPosition = (seekValue * duration).toLong(); seeking = false })
+                // Only after a change: with a D-pad the slider can finish without one (focus moving onto it),
+                // which would seek to a stale value.
+                onValueChangeFinished = {
+                    if (seeking) player.currentPosition = (seekValue * duration).toLong()
+                    seeking = false
+                })
         Row {
             Text(formatDuration(if (seeking) (seekValue * duration).toLong() else position), style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.weight(1f))
@@ -219,7 +239,8 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
                 Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(36.dp))
             }
             // Expressive player: round while paused, a rounded square while playing; squeezes when pressed.
-            FilledIconButton(onClick = { if (state.isPlaying) player.pause() else player.play() }, modifier = Modifier.size(72.dp),
+            FilledIconButton(onClick = { if (state.isPlaying) player.pause() else player.play() },
+                    modifier = Modifier.size(72.dp).then(if (initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier),
                     shapes = IconButtonDefaults.shapes(shape = if (state.isPlaying) RoundedCornerShape(24.dp) else CircleShape,
                             pressedShape = RoundedCornerShape(16.dp)),
                     colors = IconButtonDefaults.filledIconButtonColors()) {
@@ -276,7 +297,7 @@ private fun TrackQuality(label: String?, modifier: Modifier = Modifier) {
     }
 }
 
-/** The play queue: tap to play, drag to reorder, swipe to remove. */
+/** The play queue: tap to play, drag to reorder, swipe to remove (a remove button instead without a touchscreen, as on TV). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QueueList(state: PlayerUiState, modifier: Modifier) {
@@ -289,6 +310,16 @@ private fun QueueList(state: PlayerUiState, modifier: Modifier) {
         items.addAll(state.queue.mapIndexed { i, s -> i to s })
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.index.coerceAtLeast(0))
+    val noTouch = rememberNoTouchscreen()
+    // D-pad: start on the playing song (a lazy item: composed with the first layout, so wait a frame if needed).
+    val currentFocus = remember { FocusRequester() }
+    val keyboard = isKeyboardNavigation()
+    LaunchedEffect(Unit) {
+        if (!keyboard) return@LaunchedEffect
+        if (runCatching { currentFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        withFrameNanos { }
+        runCatching { currentFocus.requestFocus() }
+    }
     val reorder = rememberReorderableLazyListState(listState) { from, to ->
         items.add(to.index, items.removeAt(from.index))
         player.moveInQueue(from.index, to.index)
@@ -313,22 +344,28 @@ private fun QueueList(state: PlayerUiState, modifier: Modifier) {
                 }) {
                     ListItem(
                             onClick = { player.playAt(index) },
+                            modifier = if (index == state.index) Modifier.focusRequester(currentFocus) else Modifier,
                             colors = if (index == state.index) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                             // Opaque (the swipe-to-remove background is behind it), in the player's colour.
                             else ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                             // The handle is on the left, away from the options button and the right-hand scrolling thumb.
                             leadingContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.DragHandle, contentDescription = "Reorder",
+                                    if (!noTouch) Icon(Icons.Default.DragHandle, contentDescription = "Reorder",
                                             modifier = Modifier.draggableHandle().padding(start = 4.dp, end = 12.dp, top = 12.dp, bottom = 12.dp))
                                     SongArtwork(song, Modifier.size(44.dp))
                                 }
                             },
                             supportingContent = { Text(song.artistName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             trailingContent = {
-                                val anchor = rememberOptionsAnchor()
-                                IconButton(onClick = anchor.open { actions.songOptions(song) }, modifier = anchor.modifier) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "Song options")
+                                Row {
+                                    if (noTouch) IconButton(onClick = { if (state.queue.size > 1) player.removeFromQueue(index) else player.clearQueue() }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Remove from queue")
+                                    }
+                                    val anchor = rememberOptionsAnchor()
+                                    IconButton(onClick = anchor.open { actions.songOptions(song) }, modifier = anchor.modifier) {
+                                        Icon(Icons.Default.MoreVert, contentDescription = "Song options")
+                                    }
                                 }
                             }) { Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }

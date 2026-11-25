@@ -32,6 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.onFocusChanged
+import xyz.udesh.coffeemusic.ui.compose.components.isKeyboardNavigation
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -115,7 +118,7 @@ private fun SyncedLyrics(lines: List<LyricLine>, size: Int) {
     val listState = rememberLazyListState()
     var userScrolledAt by remember { mutableLongStateOf(0L) }
 
-    // A drag by the user pauses auto scrolling for a few seconds.
+    // A drag by the user (or moving D-pad focus through the lines) pauses auto scrolling for a few seconds.
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect {
             if (it is DragInteraction.Start || it is DragInteraction.Stop) userScrolledAt = System.currentTimeMillis()
@@ -149,7 +152,7 @@ private fun SyncedLyrics(lines: List<LyricLine>, size: Int) {
                                     0.85f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
                         }) {
             itemsIndexed(lines) { i, line ->
-                SyncedLine(line, i == active, i < active, size) {
+                SyncedLine(line, i == active, i < active, size, onFocus = { userScrolledAt = System.currentTimeMillis() }) {
                     userScrolledAt = 0L
                     line.startMs?.let { player.currentPosition = it }
                 }
@@ -177,7 +180,7 @@ private suspend fun LazyListState.centre(index: Int, animate: Boolean) {
 }
 
 @Composable
-private fun SyncedLine(line: LyricLine, active: Boolean, past: Boolean, size: Int, onClick: () -> Unit) {
+private fun SyncedLine(line: LyricLine, active: Boolean, past: Boolean, size: Int, onFocus: () -> Unit, onClick: () -> Unit) {
     val onSurface = MaterialTheme.colorScheme.onSurface
     val color by animateColorAsState(
             when {
@@ -196,6 +199,7 @@ private fun SyncedLine(line: LyricLine, active: Boolean, past: Boolean, size: In
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
                     .clip(MaterialTheme.shapes.medium)
+                    .onFocusChanged { if (it.isFocused) onFocus() }
                     .clickable(onClick = onClick)
                     .padding(horizontal = 8.dp, vertical = 8.dp)
                     .graphicsLayer {
@@ -207,6 +211,8 @@ private fun SyncedLine(line: LyricLine, active: Boolean, past: Boolean, size: In
 
 @Composable
 private fun PlainLyrics(lines: List<LyricLine>, size: Int) {
+    // Nothing here is clickable, so with a D-pad the lines take focus one by one to scroll the list.
+    val keyboard = isKeyboardNavigation()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
         itemsIndexed(lines) { _, line ->
             val header = isSectionHeader(line.text)
@@ -216,7 +222,7 @@ private fun PlainLyrics(lines: List<LyricLine>, size: Int) {
                     lineHeight = plainFontSize(size) * 1.5f,
                     fontWeight = if (header) FontWeight.Medium else null,
                     color = if (header) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = if (header) 12.dp else 0.dp))
+                    modifier = Modifier.padding(top = if (header) 12.dp else 0.dp).then(if (keyboard) Modifier.focusable() else Modifier))
         }
     }
 }

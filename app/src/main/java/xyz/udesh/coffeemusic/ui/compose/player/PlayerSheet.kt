@@ -18,6 +18,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import xyz.udesh.coffeemusic.ui.compose.components.isKeyboardNavigation
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -172,10 +178,22 @@ fun Modifier.playerSheetDraggable(state: PlayerSheetState, fling: TargetedFlingB
  * The full player, drawn over the app and moved by [state]. Only composed while on screen. Its top
  * corners round as it's dragged down, and the system back gesture shrinks it (predictive back)
  * before it slides away.
+ *
+ * With a D-pad (Android TV) it takes focus when it opens, on [initialFocus] (else its first
+ * control), and keeps it while open, so focus can't wander to the hidden pages behind it.
  */
 @Composable
-fun PlayerSheetHost(state: PlayerSheetState, content: @Composable () -> Unit) {
+fun PlayerSheetHost(state: PlayerSheetState, initialFocus: FocusRequester? = null, content: @Composable () -> Unit) {
     if (!state.isVisible) return
+    val group = remember { FocusRequester() }
+    val keyboard = isKeyboardNavigation()
+    LaunchedEffect(state.currentValue, keyboard) {
+        if (keyboard && state.currentValue == PlayerSheetValue.Expanded) {
+            // requestFocus throws when the requester isn't attached (e.g. the queue shows instead of the controls).
+            val focused = initialFocus?.let { runCatching { it.requestFocus() }.getOrDefault(false) } ?: false
+            if (!focused) runCatching { group.requestFocus() }
+        }
+    }
     val scope = rememberCoroutineScope()
     val fling = rememberPlayerSheetFling(state)
     var backProgress by remember { mutableFloatStateOf(0f) }
@@ -206,8 +224,13 @@ fun PlayerSheetHost(state: PlayerSheetState, content: @Composable () -> Unit) {
                                 bottomStart = backProgress * cornerMax, bottomEnd = backProgress * cornerMax) else RoundedCornerShape(0f)
                         clip = radius > 0f
                     }
-                    .nestedScroll(state.nestedScrollConnection)
-                    .playerSheetDraggable(state, fling)) {
+                    // Pulling lists down to close is a touch gesture. With a D-pad, focus scrolls lists into
+                    // view, and what a list can't scroll would move the player.
+                    .then(if (keyboard) Modifier else Modifier.nestedScroll(state.nestedScrollConnection))
+                    .playerSheetDraggable(state, fling)
+                    .focusRequester(group)
+                    .focusProperties { onExit = { if (state.isExpanded) cancelFocusChange() } }
+                    .focusGroup()) {
         content()
     }
 }

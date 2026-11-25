@@ -88,6 +88,16 @@ import xyz.udesh.coffeemusic.ui.compose.player.rememberPlayerSheetFling
 import xyz.udesh.coffeemusic.ui.compose.player.rememberPlayerSheetState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.material3.LocalRippleThemeConfiguration
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import xyz.udesh.coffeemusic.ui.compose.components.FocusRing
+import xyz.udesh.coffeemusic.ui.compose.components.isKeyboardNavigation
+import xyz.udesh.coffeemusic.ui.compose.player.PlayerSheetValue
+import androidx.compose.foundation.focusGroup
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.launch
 import xyz.udesh.coffeemusic.ui.compose.search.SearchScreen
 import xyz.udesh.coffeemusic.ui.compose.settings.SettingsScreen
@@ -170,6 +180,13 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
         topLevels.firstOrNull { top -> destination?.hierarchy?.any { it.hasRoute(top.route::class) } == true }
                 ?.let { currentTopLabel = it.label }
         val currentTop = topLevels.indexOfFirst { it.label == currentTopLabel }.coerceAtLeast(0)
+        // D-pad: pages take focus when they open, except those opened by a tab press (focus stays on the tab).
+        val tabPress = remember { TabPress() }
+        val onTabPressed = {
+            tabPress.pending = true
+            transitions.onTabPressed()
+        }
+        val page: @Composable (@Composable () -> Unit) -> Unit = { content -> FocusPage(tabPress, content) }
         /*
          * Each tab keeps its own back stack. Switching to another tab saves the current tab's pages
          * (detail pages and Settings included) and restores where the other tab was. Pressing the tab
@@ -181,11 +198,11 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
             if (index == currentTop) {
                 // Already on the tab's own page: nothing to do (and no navigation to mark).
                 if (destination?.hasRoute(root::class) != true) {
-                    transitions.onTabPressed()
+                    onTabPressed()
                     navController.popBackStack(root, inclusive = false)
                 }
             } else {
-                transitions.onTabPressed()
+                onTabPressed()
                 // The restored page may be a detail page, which doesn't identify its tab: set it here.
                 currentTopLabel = topLevels[index].label
                 navController.navigate(root) {
@@ -199,7 +216,7 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
         LaunchedEffect(discoverHidden) {
             if (!discoverHidden) return@LaunchedEffect
             if (currentTopLabel == DISCOVER_LABEL) {
-                transitions.onTabPressed()
+                onTabPressed()
                 currentTopLabel = topLevels[0].label
                 navController.navigate(HomeRoute) {
                     popUpTo(navController.graph.findStartDestination().id)
@@ -220,7 +237,22 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
         LaunchedEffect(playerState.song == null) { if (playerState.song == null && playerState.connected) playerSheet.snapCollapsed() }
         val sheetFling = rememberPlayerSheetFling(playerSheet)
 
-        SectionTheme(section) { CompositionLocalProvider(LocalAppActions provides actions, LocalDownloadedIds provides downloadedIds) {
+        // D-pad (Android TV): the full player takes focus when it opens (on play/pause, see PlayerSheetHost)
+        // and hands it back to the mini player when it closes.
+        val miniPlayerFocus = remember { FocusRequester() }
+        val playerFocus = remember { FocusRequester() }
+        val keyboard = isKeyboardNavigation()
+        var playerWasExpanded by remember { mutableStateOf(false) }
+        LaunchedEffect(playerSheet.currentValue) {
+            if (playerSheet.currentValue == PlayerSheetValue.Expanded) playerWasExpanded = true
+            else if (playerWasExpanded) {
+                playerWasExpanded = false
+                if (keyboard) runCatching { miniPlayerFocus.requestFocus() }
+            }
+        }
+
+        SectionTheme(section) { CompositionLocalProvider(LocalAppActions provides actions, LocalDownloadedIds provides downloadedIds,
+                LocalRippleThemeConfiguration provides FocusRing) {
             Box(Modifier.fillMaxSize().onSizeChanged { playerSheet.updateHeight(it.height.toFloat()) }) {
                 // The navigation bar (down through the system navigation area) and the mini player share the
                 // artwork's colours and one container colour, so they read as one surface; pages keep their section.
@@ -245,19 +277,19 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                                     popEnterTransition = transitions.popEnter, popExitTransition = transitions.popExit,
                                     predictivePopEnterTransition = transitions.predictivePopEnter,
                                     predictivePopExitTransition = transitions.predictivePopExit) {
-                                composable<HomeRoute> { needsSetup { HomeScreen() } }
-                                composable<LibraryRoute> { needsSetup { LibraryScreen() } }
-                                composable<SearchRoute> { needsSetup { SearchScreen() } }
-                                composable<DiscoverRoute> { needsSetup { DiscoverScreen() } }
-                                composable<DiscoverCategoryRoute> { DiscoverCategoryScreen(RecCategory.valueOf(it.toRoute<DiscoverCategoryRoute>().category)) }
-                                composable<SettingsRoute> { SettingsScreen() }
-                                composable<LibraryCategoryRoute> { LibraryCategoryScreen(LibraryCategory.valueOf(it.toRoute<LibraryCategoryRoute>().category)) }
-                                composable<AlbumRoute> { val r = it.toRoute<AlbumRoute>(); AlbumDetailScreen(r.albumId, r.title, r.remoteId, r.coverArt) }
-                                composable<ArtistRoute> { val r = it.toRoute<ArtistRoute>(); ArtistDetailScreen(r.artistId, r.name, r.remoteId, r.coverArt) }
-                                composable<GenreRoute> { val r = it.toRoute<GenreRoute>(); GenreDetailScreen(r.genreId, r.name, r.remote) }
-                                composable<PlaylistRoute> { val r = it.toRoute<PlaylistRoute>(); PlaylistDetailScreen(r.playlistId, r.type, r.title, r.remoteId, r.readonly, r.coverArt) }
-                                composable<PlaylistAddSongsRoute> { val r = it.toRoute<PlaylistAddSongsRoute>(); PlaylistAddSongsScreen(r.playlistId, r.title) }
-                                composable<EditorRoute> { EditorScreen(it.toRoute<EditorRoute>().songId) }
+                                composable<HomeRoute> { page { needsSetup { HomeScreen() } } }
+                                composable<LibraryRoute> { page { needsSetup { LibraryScreen() } } }
+                                composable<SearchRoute> { page { needsSetup { SearchScreen() } } }
+                                composable<DiscoverRoute> { page { needsSetup { DiscoverScreen() } } }
+                                composable<DiscoverCategoryRoute> { page { DiscoverCategoryScreen(RecCategory.valueOf(it.toRoute<DiscoverCategoryRoute>().category)) } }
+                                composable<SettingsRoute> { page { SettingsScreen() } }
+                                composable<LibraryCategoryRoute> { page { LibraryCategoryScreen(LibraryCategory.valueOf(it.toRoute<LibraryCategoryRoute>().category)) } }
+                                composable<AlbumRoute> { page { val r = it.toRoute<AlbumRoute>(); AlbumDetailScreen(r.albumId, r.title, r.remoteId, r.coverArt) } }
+                                composable<ArtistRoute> { page { val r = it.toRoute<ArtistRoute>(); ArtistDetailScreen(r.artistId, r.name, r.remoteId, r.coverArt) } }
+                                composable<GenreRoute> { page { val r = it.toRoute<GenreRoute>(); GenreDetailScreen(r.genreId, r.name, r.remote) } }
+                                composable<PlaylistRoute> { page { val r = it.toRoute<PlaylistRoute>(); PlaylistDetailScreen(r.playlistId, r.type, r.title, r.remoteId, r.readonly, r.coverArt) } }
+                                composable<PlaylistAddSongsRoute> { page { val r = it.toRoute<PlaylistAddSongsRoute>(); PlaylistAddSongsScreen(r.playlistId, r.title) } }
+                                composable<EditorRoute> { page { EditorScreen(it.toRoute<EditorRoute>().songId) } }
                             }
                             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(8.dp))
                         } } }
@@ -266,13 +298,16 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                                 containerColor = barColor,
                                 modifier = Modifier
                                         .graphicsLayer { alpha = 1f - playerSheet.progress }
+                                        .focusRequester(miniPlayerFocus)
                                         .playerSheetDraggable(playerSheet, sheetFling))
                     }
                 }
                 }
                 if (playerState.song != null) {
                     CoffeeTheme(seedColor = seed) {
-                        PlayerSheetHost(playerSheet) { PlayerScreen(onCollapse = { scope.launch { playerSheet.collapse() } }) }
+                        PlayerSheetHost(playerSheet, initialFocus = playerFocus) {
+                            PlayerScreen(onCollapse = { scope.launch { playerSheet.collapse() } }, initialFocus = playerFocus)
+                        }
                     }
                 }
                 OptionsMenuHost(actions)
@@ -280,6 +315,36 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
             }
         } }
     }
+}
+
+/** Whether the page being opened came from a tab press (read once by that page's [FocusPage]). */
+private class TabPress {
+    var pending = true // The first page at launch leaves focus where the system puts it (the navigation rail).
+}
+
+/**
+ * A page that takes D-pad focus when it opens (Android TV), so focus moves from the item that opened
+ * it into the new page instead of falling back to the navigation rail; returning to a page focuses the
+ * item that had focus before ([focusRestorer], saved with the page's state). Pages opened by a tab
+ * press leave focus on the tab.
+ */
+@Composable
+private fun FocusPage(tabPress: TabPress, content: @Composable () -> Unit) {
+    val requester = remember { FocusRequester() }
+    val keyboard = isKeyboardNavigation()
+    val hasFocus = remember { BooleanArray(1) }
+    LaunchedEffect(Unit) {
+        val fromTab = tabPress.pending
+        tabPress.pending = false
+        if (!keyboard || fromTab) return@LaunchedEffect
+        // Lists compose their items in the first layouts, and pages may still be loading: retry for up to ~2 s,
+        // unless the user has moved focus into the page meanwhile.
+        repeat(120) {
+            if (hasFocus[0] || runCatching { requester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            withFrameNanos { }
+        }
+    }
+    Box(Modifier.fillMaxSize().onFocusChanged { hasFocus[0] = it.hasFocus }.focusRequester(requester).focusRestorer().focusGroup()) { content() }
 }
 
 /** Shown on the music screens until a music source is set up in Settings. */

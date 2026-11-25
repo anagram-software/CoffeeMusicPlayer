@@ -1,5 +1,7 @@
 package xyz.udesh.coffeemusic.ui.compose.detail
 
+import xyz.udesh.coffeemusic.ui.compose.components.rememberScaffoldFocus
+import xyz.udesh.coffeemusic.ui.compose.components.ScaffoldFocusContent
 import xyz.udesh.coffeemusic.ui.compose.OptionsExtra
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.HideImage
@@ -142,10 +144,12 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 fun DetailScaffold(title: String, actions: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
     val appActions = LocalAppActions.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val focus = rememberScaffoldFocus()
     Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
                 LargeTopAppBar(
+                        modifier = focus.topBar,
                         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         navigationIcon = {
                             IconButton(onClick = { appActions.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
@@ -153,7 +157,7 @@ fun DetailScaffold(title: String, actions: @Composable () -> Unit = {}, content:
                         actions = { actions() },
                         scrollBehavior = scrollBehavior)
             },
-            content = { content(it.withPageBottom()) })
+            content = { padding -> ScaffoldFocusContent(focus, padding) { content(padding.withPageBottom()) } })
 }
 
 /**
@@ -167,10 +171,12 @@ private fun HeaderScaffold(title: String, listState: LazyListState?, actions: @C
     val appActions = LocalAppActions.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val showTitle by remember(listState) { derivedStateOf { listState == null || listState.firstVisibleItemIndex > 0 } }
+    val focus = rememberScaffoldFocus()
     Scaffold(
             modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = {
                 TopAppBar(
+                        modifier = focus.topBar,
                         title = {
                             AnimatedVisibility(showTitle, enter = fadeIn(), exit = fadeOut()) {
                                 Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -182,7 +188,7 @@ private fun HeaderScaffold(title: String, listState: LazyListState?, actions: @C
                         actions = { actions() },
                         scrollBehavior = scrollBehavior)
             },
-            content = { content(it.withPageBottom()) })
+            content = { padding -> ScaffoldFocusContent(focus, padding) { content(padding.withPageBottom()) } })
 }
 
 private val HeaderArtShape = RoundedCornerShape(12.dp)
