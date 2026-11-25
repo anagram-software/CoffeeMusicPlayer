@@ -106,6 +106,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.launch
+import xyz.udesh.coffeemusic.ui.compose.player.RailMiniPlayerHeight
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 import xyz.udesh.coffeemusic.ui.compose.search.SearchScreen
@@ -278,6 +282,9 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                 val rail = suiteType != NavigationSuiteType.NavigationBar && suiteType != NavigationSuiteType.ShortNavigationBarCompact &&
                         suiteType != NavigationSuiteType.ShortNavigationBarMedium && suiteType != NavigationSuiteType.None
                 val onExpandPlayer = { scope.launch { playerSheet.expand() }; Unit }
+                // Room for the tabs (up to 64dp each) between two rail player spaces.
+                val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+                val railBalanced = windowHeight >= RailMiniPlayerHeight * 2 + 64.dp * topLevels.size
                 // The layout and the suite separately rather than NavigationSuiteScaffold: its primary action
                 // slot is composed twice (in the rail and in the scaffold's own layout), and the mini player
                 // must exist once (it holds a focus requester).
@@ -290,9 +297,13 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                                     colors = NavigationSuiteDefaults.colors(
                                             navigationBarContainerColor = barColor, navigationRailContainerColor = barColor),
                                     verticalArrangement = Arrangement.Center,
+                                    // The rail player's space is kept whether or not anything plays, so the tabs
+                                    // don't move when playback starts or the queue empties.
                                     primaryActionContent = {
-                                        if (rail) RailMiniPlayer(onExpand = onExpandPlayer, focusRequester = miniPlayerFocus,
-                                                modifier = Modifier.graphicsLayer { alpha = 1f - playerSheet.progress })
+                                        if (rail) Box(Modifier.height(RailMiniPlayerHeight), contentAlignment = Alignment.TopCenter) {
+                                            RailMiniPlayer(onExpand = onExpandPlayer, focusRequester = miniPlayerFocus,
+                                                    modifier = Modifier.graphicsLayer { alpha = 1f - playerSheet.progress })
+                                        }
                                     }) {
                                 topLevels.forEachIndexed { index, top ->
                                     NavigationSuiteItem(
@@ -302,6 +313,8 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                                             icon = { Icon(top.icon, contentDescription = null) },
                                             label = { Text(top.label) })
                                 }
+                                // The same space under the tabs centres them on the screen, where there's room for it.
+                                if (rail && railBalanced) Spacer(Modifier.height(RailMiniPlayerHeight))
                             }
                         }) {
                     Column(Modifier.fillMaxSize()) {

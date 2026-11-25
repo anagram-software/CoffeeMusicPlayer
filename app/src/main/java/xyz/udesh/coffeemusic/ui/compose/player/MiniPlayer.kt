@@ -77,6 +77,9 @@ fun MiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier, containerCol
     }
 }
 
+/** Height of [RailMiniPlayer]: the rail keeps this space for it even while nothing plays. */
+val RailMiniPlayerHeight = 136.dp // 12 + 56 artwork + 8 + 48 button + 12
+
 /**
  * The mini player at the top of the navigation rail (wide windows, TV): the artwork opens the full
  * player, and play/pause sits inside a ring showing the song's progress. Nothing while nothing plays.
