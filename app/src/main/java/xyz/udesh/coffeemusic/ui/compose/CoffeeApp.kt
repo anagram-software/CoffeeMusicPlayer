@@ -22,7 +22,14 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldLayout
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuite
+import androidx.compose.material3.Surface
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import xyz.udesh.coffeemusic.ui.compose.player.RailMiniPlayer
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -99,6 +106,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 import xyz.udesh.coffeemusic.ui.compose.search.SearchScreen
 import xyz.udesh.coffeemusic.ui.compose.settings.SettingsScreen
 import xyz.udesh.coffeemusic.ui.compose.theme.CoffeeTheme
@@ -247,7 +256,12 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
             if (playerSheet.currentValue == PlayerSheetValue.Expanded) playerWasExpanded = true
             else if (playerWasExpanded) {
                 playerWasExpanded = false
-                if (keyboard) runCatching { miniPlayerFocus.requestFocus() }
+                if (keyboard) {
+                    // Once the full player has left the screen: its focus going away mid-way would drop this one.
+                    snapshotFlow { playerSheet.isVisible }.first { !it }
+                    withFrameNanos { }
+                    runCatching { miniPlayerFocus.requestFocus() }
+                }
             }
         }
 
@@ -258,18 +272,38 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                 // artwork's colours and one container colour, so they read as one surface; pages keep their section.
                 CoffeeTheme(seedColor = seed) {
                 val barColor = MaterialTheme.colorScheme.surfaceContainer
-                NavigationSuiteScaffold(
-                        navigationSuiteColors = NavigationSuiteDefaults.colors(
-                                navigationBarContainerColor = barColor, navigationRailContainerColor = barColor),
-                        navigationSuiteItems = {
-                    topLevels.forEachIndexed { index, top ->
-                        item(
-                                selected = index == currentTop,
-                                onClick = { navigateTop(index) },
-                                icon = { Icon(top.icon, contentDescription = null) },
-                                label = { Text(top.label) })
-                    }
-                }) {
+                // A bar on narrow windows, a rail on wide ones (tablets in landscape, TV). With the rail, the
+                // tabs are centred and the mini player is a compact one at the top of the rail.
+                val suiteType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+                val rail = suiteType != NavigationSuiteType.NavigationBar && suiteType != NavigationSuiteType.ShortNavigationBarCompact &&
+                        suiteType != NavigationSuiteType.ShortNavigationBarMedium && suiteType != NavigationSuiteType.None
+                val onExpandPlayer = { scope.launch { playerSheet.expand() }; Unit }
+                // The layout and the suite separately rather than NavigationSuiteScaffold: its primary action
+                // slot is composed twice (in the rail and in the scaffold's own layout), and the mini player
+                // must exist once (it holds a focus requester).
+                Surface(color = NavigationSuiteScaffoldDefaults.containerColor, contentColor = NavigationSuiteScaffoldDefaults.contentColor) {
+                NavigationSuiteScaffoldLayout(
+                        navigationSuiteType = suiteType,
+                        navigationSuite = {
+                            NavigationSuite(
+                                    navigationSuiteType = suiteType,
+                                    colors = NavigationSuiteDefaults.colors(
+                                            navigationBarContainerColor = barColor, navigationRailContainerColor = barColor),
+                                    verticalArrangement = Arrangement.Center,
+                                    primaryActionContent = {
+                                        if (rail) RailMiniPlayer(onExpand = onExpandPlayer, focusRequester = miniPlayerFocus,
+                                                modifier = Modifier.graphicsLayer { alpha = 1f - playerSheet.progress })
+                                    }) {
+                                topLevels.forEachIndexed { index, top ->
+                                    NavigationSuiteItem(
+                                            navigationSuiteType = suiteType,
+                                            selected = index == currentTop,
+                                            onClick = { navigateTop(index) },
+                                            icon = { Icon(top.icon, contentDescription = null) },
+                                            label = { Text(top.label) })
+                                }
+                            }
+                        }) {
                     Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f)) { SectionTheme(section) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                             NavHost(navController, startDestination = HomeRoute,
@@ -294,13 +328,14 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(8.dp))
                         } } }
                         // Drag up to pull the full player out of it; fades as the player covers it.
-                        MiniPlayer(onExpand = { scope.launch { playerSheet.expand() } },
+                        if (!rail) MiniPlayer(onExpand = onExpandPlayer,
                                 containerColor = barColor,
                                 modifier = Modifier
                                         .graphicsLayer { alpha = 1f - playerSheet.progress }
                                         .focusRequester(miniPlayerFocus)
                                         .playerSheetDraggable(playerSheet, sheetFling))
                     }
+                }
                 }
                 }
                 if (playerState.song != null) {

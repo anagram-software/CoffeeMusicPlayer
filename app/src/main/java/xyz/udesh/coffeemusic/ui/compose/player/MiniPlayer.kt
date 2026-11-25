@@ -1,6 +1,12 @@
 package xyz.udesh.coffeemusic.ui.compose.player
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -66,6 +72,40 @@ fun MiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier, containerCol
                             contentDescription = if (state.isPlaying) "Pause" else "Play")
                 }
                 IconButton(onClick = { player.next() }) { Icon(Icons.Default.SkipNext, contentDescription = "Next") }
+            }
+        }
+    }
+}
+
+/**
+ * The mini player at the top of the navigation rail (wide windows, TV): the artwork opens the full
+ * player, and play/pause sits inside a ring showing the song's progress. Nothing while nothing plays.
+ * [focusRequester] goes on the artwork.
+ */
+@Composable
+fun RailMiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier, focusRequester: FocusRequester? = null) {
+    val state by rememberPlayerState()
+    val song = state.song ?: return
+    val player: PlayerConnection = koinInject()
+    val position by remember(song.id, state.isPlaying) { player.progress(500) }.collectAsState(initial = player.currentPosition)
+
+    Column(modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SongArtwork(song, Modifier
+                .size(56.dp)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .clip(MaterialTheme.shapes.medium)
+                .clickable(onClick = onExpand)
+                .semantics { contentDescription = "Open player: ${song.title}, ${song.artistName}" },
+                MaterialTheme.shapes.medium)
+        Box(contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
+                    progress = { if (state.duration > 0) (position.toFloat() / state.duration).coerceIn(0f, 1f) else 0f },
+                    modifier = Modifier.size(48.dp), strokeWidth = 3.dp,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
+            IconButton(onClick = { if (state.isPlaying) player.pause() else player.play() }) {
+                Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (state.isPlaying) "Pause" else "Play")
             }
         }
     }
