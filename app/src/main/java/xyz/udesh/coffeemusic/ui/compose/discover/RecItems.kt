@@ -110,7 +110,7 @@ class RecActions(
 
     fun playAlbum(item: RecItem) = run(item) {
         val id = recs.resolveAlbum(item)?.remoteId ?: return@run notFound(item)
-        app.play(subsonic.albumSongs(id))
+        app.play(subsonic.albumSongs(id), openPlayer = true)
     }
 
     /** Plays only this song: queueing others would make Octo-Fiesta download each of them. */

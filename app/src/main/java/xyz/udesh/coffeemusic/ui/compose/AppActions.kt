@@ -99,11 +99,14 @@ class AppActions(
     var dialog by mutableStateOf<AppDialog?>(null)
 
     // Playback
-    fun play(songs: List<Song>, index: Int = 0) {
-        if (songs.isNotEmpty()) connectedPlayer()?.setQueue(songs, index, true)
+    /** Plays [songs] from [index]; with [openPlayer] (albums and artists) the full player opens too. */
+    fun play(songs: List<Song>, index: Int = 0, openPlayer: Boolean = false) {
+        if (songs.isEmpty()) return
+        connectedPlayer()?.setQueue(songs, index, true)
+        if (openPlayer) setPlayerExpanded(true)
     }
 
-    fun shuffle(songs: List<Song>) = play(songs.shuffled())
+    fun shuffle(songs: List<Song>, openPlayer: Boolean = false) = play(songs.shuffled(), openPlayer = openPlayer)
 
     // Offline downloads (music server songs only)
     fun download(songs: List<Song>) {
@@ -135,9 +138,9 @@ class AppActions(
         message(if (next) "Playing next" else "Added to queue")
     }
 
-    fun playAlbum(album: Album) = launch { play(albumSongs(album)) }
-    fun playArtist(artist: Artist) = launch { play(artistSongs(artist)) }
-    fun shuffleArtist(artist: Artist) = launch { shuffle(artistSongs(artist)) }
+    fun playAlbum(album: Album) = launch { play(albumSongs(album), openPlayer = true) }
+    fun playArtist(artist: Artist) = launch { play(artistSongs(artist), openPlayer = true) }
+    fun shuffleArtist(artist: Artist) = launch { shuffle(artistSongs(artist), openPlayer = true) }
 
     /** Has the server (Octo-Fiesta) download an album's streaming-provider tracks into the library. */
     fun addAlbumToLibrary(albumId: String, title: String, missing: List<Song>) = launch {

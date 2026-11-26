@@ -106,6 +106,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.launch
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import xyz.udesh.coffeemusic.ui.compose.components.LocalPageFocus
+import xyz.udesh.coffeemusic.ui.compose.components.PageFocus
 import xyz.udesh.coffeemusic.ui.compose.player.RailMiniPlayerHeight
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.height
@@ -372,27 +375,44 @@ private class TabPress {
 
 /**
  * A page that takes D-pad focus when it opens (Android TV), so focus moves from the item that opened
- * it into the new page instead of falling back to the navigation rail; returning to a page focuses the
- * item that had focus before ([focusRestorer], saved with the page's state). Pages opened by a tab
- * press leave focus on the tab.
+ * it into the new page instead of falling back to the navigation rail: on the control the page asks
+ * for ([PageFocus], e.g. Play on detail pages), also when coming back to it; else the item that had
+ * focus before, as far as [focusRestorer] can tell (it only remembers the page's direct child, so
+ * often the first control). Pages opened by a tab press leave focus on the tab.
  */
 @Composable
 private fun FocusPage(tabPress: TabPress, content: @Composable () -> Unit) {
     val requester = remember { FocusRequester() }
+    val pageFocus = remember { PageFocus() }
     val keyboard = isKeyboardNavigation()
     val hasFocus = remember { BooleanArray(1) }
+    val keyPressed = remember { BooleanArray(1) }
     LaunchedEffect(Unit) {
         val fromTab = tabPress.pending
         tabPress.pending = false
         if (!keyboard || fromTab) return@LaunchedEffect
-        // Lists compose their items in the first layouts, and pages may still be loading: retry for up to ~2 s,
-        // unless the user has moved focus into the page meanwhile.
+        // Lists compose their items in the first layouts, and pages may still be loading (with the wanted
+        // control missing or disabled): retry for up to ~2 s, focusing the page's first control meanwhile,
+        // until the user presses a key.
         repeat(120) {
-            if (hasFocus[0] || runCatching { requester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            if (keyPressed[0]) return@LaunchedEffect
+            if (pageFocus.wanted && runCatching { pageFocus.requester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            if (!hasFocus[0]) {
+                runCatching { requester.requestFocus() }
+                if (hasFocus[0] && !pageFocus.wanted) return@LaunchedEffect
+            }
             withFrameNanos { }
         }
     }
-    Box(Modifier.fillMaxSize().onFocusChanged { hasFocus[0] = it.hasFocus }.focusRequester(requester).focusRestorer().focusGroup()) { content() }
+    CompositionLocalProvider(LocalPageFocus provides pageFocus) {
+        Box(Modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { keyPressed[0] = true; false }
+                .onFocusChanged { hasFocus[0] = it.hasFocus }
+                .focusRequester(requester)
+                .focusRestorer()
+                .focusGroup()) { content() }
+    }
 }
 
 /** Shown on the music screens until a music source is set up in Settings. */

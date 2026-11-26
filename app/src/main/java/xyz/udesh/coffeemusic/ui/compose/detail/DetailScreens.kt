@@ -1,5 +1,15 @@
 package xyz.udesh.coffeemusic.ui.compose.detail
 
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import xyz.udesh.coffeemusic.ui.compose.components.DefaultScrolling
+import xyz.udesh.coffeemusic.ui.compose.components.BelowTopBarScrolling
+import xyz.udesh.coffeemusic.ui.compose.components.initialFocus
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import xyz.udesh.coffeemusic.ui.compose.components.rememberScaffoldFocus
 import xyz.udesh.coffeemusic.ui.compose.components.ScaffoldFocusContent
 import xyz.udesh.coffeemusic.ui.compose.OptionsExtra
@@ -188,15 +198,25 @@ private fun HeaderScaffold(title: String, listState: LazyListState?, actions: @C
                         actions = { actions() },
                         scrollBehavior = scrollBehavior)
             },
-            content = { padding -> ScaffoldFocusContent(focus, padding) { content(padding.withPageBottom()) } })
+            content = { padding ->
+                ScaffoldFocusContent(focus, padding) {
+                    // Focus moves (Play on opening, songs) scroll only to keep the item clear of the top bar.
+                    BelowTopBarScrolling(padding.calculateTopPadding()) { content(padding.withPageBottom()) }
+                }
+            })
 }
 
 private val HeaderArtShape = RoundedCornerShape(12.dp)
 
+/** From this width the header puts the artwork beside the details instead of above them. */
+private val WideHeaderMinWidth = 600.dp
+
 /**
- * Album / artist header, as in the web player on mobile: the artwork centred on a rounded square,
- * then the [kind] label, the title, a [subtitle] (tappable with [onSubtitleClick]), [pills] (year,
- * genre...), a [details] line (song count, length) and the [buttons] row.
+ * Album / artist header, as in the web player on mobile: the artwork on a rounded square, then the
+ * [kind] label, the title, a [subtitle] (tappable with [onSubtitleClick]), [pills] (year, genre...),
+ * a [details] line (song count, length) and the [buttons] row. Centred under the artwork on narrow
+ * windows; on wide ones (tablets, TV) the details sit beside the artwork, aligned to its start, so the
+ * songs start higher up.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -210,25 +230,68 @@ private fun DetailHeader(
         details: String? = null,
         buttons: @Composable RowScope.() -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-        artwork(Modifier.size(200.dp).shadow(16.dp, HeaderArtShape), HeaderArtShape)
-        Spacer(Modifier.height(20.dp))
+    // With a D-pad, focusing a header control (Play, the artist link) shows the whole header, artwork included.
+    val bringIntoView = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    BoxWithConstraints(Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoView)
+            .onFocusChanged { if (it.hasFocus) scope.launch { bringIntoView.bringIntoView() } }) {
+        val wide = maxWidth >= WideHeaderMinWidth
+        val details: @Composable (Alignment.Horizontal, TextAlign) -> Unit = { align, textAlign ->
+            HeaderDetails(kind, title, subtitle, onSubtitleClick, pills, details, align, textAlign, buttons)
+        }
+        if (wide) {
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                artwork(Modifier.size(200.dp).shadow(16.dp, HeaderArtShape), HeaderArtShape)
+                Spacer(Modifier.width(28.dp))
+                Box(Modifier.weight(1f)) { details(Alignment.Start, TextAlign.Start) }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                artwork(Modifier.size(200.dp).shadow(16.dp, HeaderArtShape), HeaderArtShape)
+                Spacer(Modifier.height(20.dp))
+                details(Alignment.CenterHorizontally, TextAlign.Center)
+            }
+        }
+    }
+}
+
+/** The header's text, pills and buttons, in a column aligned to [align]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HeaderDetails(
+        kind: String,
+        title: String,
+        subtitle: String?,
+        onSubtitleClick: (() -> Unit)?,
+        pills: List<String>,
+        details: String?,
+        align: Alignment.Horizontal,
+        textAlign: TextAlign,
+        buttons: @Composable RowScope.() -> Unit,
+) {
+    Column(horizontalAlignment = align) {
         Text(kind.uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(4.dp))
-        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Light, textAlign = TextAlign.Center,
+        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Light, textAlign = textAlign,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         subtitle?.let {
             Spacer(Modifier.height(4.dp))
-            Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, textAlign = textAlign,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = if (onSubtitleClick != null) Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onSubtitleClick).padding(horizontal = 4.dp)
+                    // Padded for its tap target; pulled back on wide headers so the text lines up with the title.
+                    modifier = if (onSubtitleClick != null) Modifier
+                            .then(if (align == Alignment.Start) Modifier.offset(x = (-4).dp) else Modifier)
+                            .clip(MaterialTheme.shapes.small).clickable(onClick = onSubtitleClick).padding(horizontal = 4.dp)
                     else Modifier)
         }
         if (pills.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, align),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 pills.forEach { pill ->
                     Text(pill.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium,
@@ -243,7 +306,7 @@ private fun DetailHeader(
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp, align), verticalAlignment = Alignment.CenterVertically,
                 content = buttons)
     }
 }
@@ -251,7 +314,8 @@ private fun DetailHeader(
 /** The header's Play and Shuffle buttons (pill-shaped, as in the web player). */
 @Composable
 private fun RowScope.HeaderPlayButtons(enabled: Boolean, onPlay: () -> Unit, onShuffle: () -> Unit) {
-    Button(onClick = onPlay, enabled = enabled, shapes = ButtonDefaults.shapes()) {
+    // Takes D-pad focus when the page opens.
+    Button(onClick = onPlay, enabled = enabled, shapes = ButtonDefaults.shapes(), modifier = Modifier.initialFocus()) {
         Icon(Icons.Default.PlayArrow, contentDescription = null); Spacer(Modifier.width(6.dp)); Text("PLAY", letterSpacing = 1.sp)
     }
     OutlinedButton(onClick = onShuffle, enabled = enabled, shapes = ButtonDefaults.shapes()) {
@@ -324,10 +388,12 @@ private fun LazyListScope.songItems(songs: List<Song>, currentId: Long?, playlis
 @Composable
 private fun AlbumsRow(albums: List<Album>) {
     val actions = LocalAppActions.current
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(albums, key = { it.id }) { album ->
-            AlbumCard(album, onClick = { actions.openAlbum(album) }, onLongClick = { actions.albumOptions(album) },
-                    onPlay = { actions.playAlbum(album) }, modifier = Modifier.width(150.dp))
+    DefaultScrolling {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(albums, key = { it.id }) { album ->
+                AlbumCard(album, onClick = { actions.openAlbum(album) }, onLongClick = { actions.albumOptions(album) },
+                        onPlay = { actions.playAlbum(album) }, modifier = Modifier.width(150.dp))
+            }
         }
     }
 }
@@ -380,7 +446,8 @@ private fun AlbumDetailContent(viewModel: AlbumDetailViewModel, artwork: Any, al
                         onSubtitleClick = first?.let { { actions.openArtist(it) } },
                         pills = listOfNotNull(year?.toString(), genre),
                         details = songs?.let { "${songCount(it.size)} • ${formatDuration(it.sumOf { s -> s.duration })}" }) {
-                    HeaderPlayButtons(list.isNotEmpty(), onPlay = { actions.play(list) }, onShuffle = { actions.shuffle(list) })
+                    HeaderPlayButtons(list.isNotEmpty(), onPlay = { actions.play(list, openPlayer = true) },
+                            onShuffle = { actions.shuffle(list, openPlayer = true) })
                     if (remoteId != null && missingSongs.isNotEmpty()) AddToLibraryButton(remoteId, title, missingSongs, addedToLibrary)
                     if (remoteId != null) HeaderHeart(starred, viewModel::toggleStar)
                 }
@@ -497,7 +564,8 @@ private fun ArtistDetailContent(viewModel: ArtistDetailViewModel, artistId: Long
                         HeaderHeart(starred, viewModel::toggleStar)
                     } else {
                         val list = songs.orEmpty()
-                        HeaderPlayButtons(list.isNotEmpty(), onPlay = { actions.play(list) }, onShuffle = { actions.shuffle(list) })
+                        HeaderPlayButtons(list.isNotEmpty(), onPlay = { actions.play(list, openPlayer = true) },
+                                onShuffle = { actions.shuffle(list, openPlayer = true) })
                     }
                 }
                 bio?.first?.let { BioText(it) }
@@ -562,10 +630,12 @@ private fun LazyListScope.serverArtistItems(
 @Composable
 private fun ArtistsRow(artists: List<Artist>) {
     val actions = LocalAppActions.current
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(artists, key = { it.id }) { artist ->
-            ArtistCard(artist, onClick = { actions.openArtist(artist) }, onLongClick = { actions.artistOptions(artist) },
-                    onPlay = { actions.playArtist(artist) }, modifier = Modifier.width(150.dp))
+    DefaultScrolling {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(artists, key = { it.id }) { artist ->
+                ArtistCard(artist, onClick = { actions.openArtist(artist) }, onLongClick = { actions.artistOptions(artist) },
+                        onPlay = { actions.playArtist(artist) }, modifier = Modifier.width(150.dp))
+            }
         }
     }
 }

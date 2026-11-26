@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
@@ -189,6 +190,10 @@ fun PlayerSheetHost(state: PlayerSheetState, initialFocus: FocusRequester? = nul
     val keyboard = isKeyboardNavigation()
     LaunchedEffect(state.currentValue, keyboard) {
         if (keyboard && state.currentValue == PlayerSheetValue.Expanded) {
+            // The player may have only just appeared (opened while nothing played: it's composed once the
+            // song loads, already expanded). Focus granted in the same frame reaches the button before
+            // its ripple listens, and no focus ring is drawn: wait for it to settle.
+            repeat(2) { withFrameNanos { } }
             // requestFocus throws when the requester isn't attached (e.g. the queue shows instead of the controls).
             val focused = initialFocus?.let { runCatching { it.requestFocus() }.getOrDefault(false) } ?: false
             if (!focused) runCatching { group.requestFocus() }
