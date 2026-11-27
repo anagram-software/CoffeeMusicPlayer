@@ -2,6 +2,8 @@ package xyz.udesh.coffeemusic.ui.compose.player
 
 import xyz.udesh.coffeemusic.ui.compose.components.rememberOptionsAnchor
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.clip
 import xyz.udesh.coffeemusic.R
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
@@ -54,8 +56,13 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
@@ -131,22 +138,28 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer).safeDrawingPadding()) {
         // One foreground colour for the bar's buttons and the "Up next" title; the logo uses the accent.
         val barContent = MaterialTheme.colorScheme.onSurface
+        // TV: Back closes the player, and the song's options are reached from the artist/album links instead.
+        val tv = rememberNoTouchscreen()
         CenterAlignedTopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = barContent,
                         navigationIconContentColor = barContent, actionIconContentColor = barContent),
-                navigationIcon = { IconButton(onClick = onCollapse) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close player") } },
+                navigationIcon = {
+                    if (!tv) IconButton(onClick = onCollapse) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close player") }
+                },
                 title = {
                     if (showQueue) Text("Up next", style = MaterialTheme.typography.titleMedium)
                     else CoffeeLogo()
                 },
                 actions = {
                     if (showQueue) {
+                        ShuffleButton(state)
+                        RepeatButton(state)
                         IconButton(onClick = { actions.addToPlaylist(state.queue) }) {
                             Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Save queue as playlist")
                         }
                         val player: PlayerConnection = koinInject()
                         IconButton(onClick = { player.clearQueue() }) { Icon(Icons.Default.ClearAll, contentDescription = "Clear queue") }
-                    } else {
+                    } else if (!tv) {
                         val anchor = rememberOptionsAnchor()
                         IconButton(onClick = anchor.open { actions.songOptions(song) }, modifier = anchor.modifier) {
                             Icon(Icons.Default.MoreVert, contentDescription = "Song options")
@@ -158,19 +171,16 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
             TextButton(onClick = { showQueue = false }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(8.dp)) { Text("Back to player") }
             return@Column
         }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val wide = maxWidth > maxHeight
-            if (wide) {
-                Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ArtOrLyrics(song, showLyrics, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
-                    Column(Modifier.weight(1f)) { Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true } }
-                }
-            } else {
-                Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.SpaceEvenly) {
-                    ArtOrLyrics(song, showLyrics, Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(1f))
-                    Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true }
-                }
+        // Artwork (or lyrics) centred above the controls, in every window shape: the artwork is as large
+        // as the space left over, the controls span the width.
+        Column(Modifier.weight(1f).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp), verticalArrangement = Arrangement.SpaceEvenly,
+                horizontalAlignment = Alignment.CenterHorizontally) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                // Lyrics use the whole area; the artwork stays square within it.
+                ArtOrLyrics(song, showLyrics, if (showLyrics) Modifier.fillMaxSize()
+                        else Modifier.aspectRatio(1f, matchHeightConstraintsFirst = maxWidth > maxHeight))
             }
+            Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true }
         }
     }
 }
@@ -194,90 +204,176 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
     val duration = state.duration.coerceAtLeast(1)
 
     val showQuality by viewModel.showQuality.collectAsStateWithLifecycle()
+    // TV: no format pill, and the song's details share the row with the transport, which is centred.
+    val tv = rememberNoTouchscreen()
+
+    @Composable
+    fun FavoriteButton() =
+        IconToggleButton(checked = isFavorite, onCheckedChange = { viewModel.toggleFavorite() }, shapes = IconButtonDefaults.toggleableShapes()) {
+            Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites")
+        }
+
+    @Composable
+    fun SongInfo(modifier: Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(song.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Artist and album open their pages (offset so the text lines up with the title).
+            val actions = LocalAppActions.current
+            Row(Modifier.offset(x = (-6).dp), verticalAlignment = Alignment.CenterVertically) {
+                SongLink(song.artistName, Modifier.weight(1f, fill = false),
+                        onClick = { actions.openArtist(song) }.takeIf { !song.isRemote || song.artistRemoteId != null })
+                Text("•", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SongLink(song.albumName, Modifier.weight(1f, fill = false),
+                        onClick = { actions.openAlbum(song) }.takeIf { !song.isRemote || song.albumRemoteId != null })
+            }
+        }
+        if (!tv) FavoriteButton()
+    }
+
+    @Composable
+    fun Transport() {
+        IconButton(onClick = { player.previous() }, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) {
+            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(36.dp))
+        }
+        // Expressive player: round while paused, a rounded square while playing; squeezes when pressed.
+        FilledIconButton(onClick = { if (state.isPlaying) player.pause() else player.play() },
+                modifier = Modifier.size(72.dp).then(if (initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier),
+                shapes = IconButtonDefaults.shapes(shape = if (state.isPlaying) RoundedCornerShape(24.dp) else CircleShape,
+                        pressedShape = RoundedCornerShape(16.dp)),
+                colors = IconButtonDefaults.filledIconButtonColors()) {
+            Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (state.isPlaying) "Pause" else "Play", modifier = Modifier.size(40.dp))
+        }
+        IconButton(onClick = { player.next() }, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) {
+            Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(36.dp))
+        }
+    }
+
+    @Composable
+    fun LyricsAndQueue() {
+        if (lyricsAvailable) IconToggleButton(checked = showLyrics, onCheckedChange = { viewModel.toggleLyrics() },
+                shapes = IconButtonDefaults.toggleableShapes()) {
+            Icon(Icons.Default.Lyrics, contentDescription = if (showLyrics) "Hide lyrics" else "Show lyrics",
+                    tint = if (showLyrics) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+        }
+        IconButton(onClick = onQueue, shapes = IconButtonDefaults.shapes()) {
+            Icon(xyz.udesh.coffeemusic.ui.compose.components.QueueIcon, contentDescription = "Up next")
+        }
+    }
 
     Column(Modifier.fillMaxWidth()) {
-        if (showQuality) {
+        if (showQuality && !tv) {
             Spacer(Modifier.height(12.dp))
             TrackQuality(state.audioQuality?.label(), Modifier.align(Alignment.CenterHorizontally))
             Spacer(Modifier.height(16.dp))
         } else Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(song.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${song.artistName} • ${song.albumName}", style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            IconToggleButton(checked = isFavorite, onCheckedChange = { viewModel.toggleFavorite() }, shapes = IconButtonDefaults.toggleableShapes()) {
-                Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites")
-            }
-        }
+        if (!tv) SongInfo(Modifier.fillMaxWidth())
         val slider = remember { SliderState() }
         slider.value = if (seeking) seekValue else (position.toFloat() / duration).coerceIn(0f, 1f)
-        Slider(
+        val sliderInteractions = remember { MutableInteractionSource() }
+        val sliderFocused by sliderInteractions.collectIsFocusedAsState()
+        val elapsed = formatDuration(if (seeking) (seekValue * duration).toLong() else position)
+        @Composable
+        fun ProgressSlider(modifier: Modifier = Modifier) = Slider(
                 state = slider,
+                modifier = modifier,
                 onValueChange = { seeking = true; seekValue = it },
                 // Only after a change: with a D-pad the slider can finish without one (focus moving onto it),
                 // which would seek to a stale value.
                 onValueChangeFinished = {
                     if (seeking) player.currentPosition = (seekValue * duration).toLong()
                     seeking = false
+                },
+                interactionSource = sliderInteractions,
+                // TV: a slim track with a short handle, which grows while the slider has focus.
+                thumb = {
+                    if (tv) SliderDefaults.Thumb(sliderInteractions, thumbSize = DpSize(4.dp, if (sliderFocused) 28.dp else 16.dp))
+                    else SliderDefaults.Thumb(sliderInteractions)
+                },
+                track = { state ->
+                    if (tv) SliderDefaults.Track(state, Modifier.height(if (sliderFocused) 8.dp else 4.dp),
+                            drawStopIndicator = null, thumbTrackGapSize = 4.dp)
+                    else SliderDefaults.Track(state)
                 })
-        Row {
-            Text(formatDuration(if (seeking) (seekValue * duration).toLong() else position), style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.weight(1f))
-            Text(formatDuration(state.duration), style = MaterialTheme.typography.labelMedium)
+        // TV: the times either side of the bar; elsewhere under its ends.
+        if (tv) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(elapsed, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.width(16.dp))
+            ProgressSlider(Modifier.weight(1f))
+            Spacer(Modifier.width(16.dp))
+            Text(formatDuration(state.duration), style = MaterialTheme.typography.labelLarge)
+        } else {
+            ProgressSlider()
+            Row {
+                Text(elapsed, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.weight(1f))
+                Text(formatDuration(state.duration), style = MaterialTheme.typography.labelMedium)
+            }
         }
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            IconToggleButton(checked = state.shuffle, onCheckedChange = { player.shuffleEnabled = it }, shapes = IconButtonDefaults.toggleableShapes()) {
-                Icon(Icons.Default.Shuffle, contentDescription = if (state.shuffle) "Shuffle on" else "Shuffle off",
-                        tint = if (state.shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            IconButton(onClick = { player.previous() }, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) {
-                Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(36.dp))
-            }
-            // Expressive player: round while paused, a rounded square while playing; squeezes when pressed.
-            FilledIconButton(onClick = { if (state.isPlaying) player.pause() else player.play() },
-                    modifier = Modifier.size(72.dp).then(if (initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier),
-                    shapes = IconButtonDefaults.shapes(shape = if (state.isPlaying) RoundedCornerShape(24.dp) else CircleShape,
-                            pressedShape = RoundedCornerShape(16.dp)),
-                    colors = IconButtonDefaults.filledIconButtonColors()) {
-                Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (state.isPlaying) "Pause" else "Play", modifier = Modifier.size(40.dp))
-            }
-            IconButton(onClick = { player.next() }, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(36.dp))
-            }
-            val repeat = state.repeatMode
-            IconButton(onClick = {
-                player.repeatMode = when (repeat) {
-                    RepeatModes.PREF_NONE -> RepeatModes.PREF_ALL
-                    RepeatModes.PREF_ALL -> RepeatModes.PREF_ONE
-                    else -> RepeatModes.PREF_NONE
+        if (tv) {
+            // Song details | transport, centred | favourite, lyrics and queue: the sides take equal widths.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                SongInfo(Modifier.weight(1f))
+                Spacer(Modifier.width(24.dp))
+                Transport()
+                Spacer(Modifier.width(24.dp))
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    FavoriteButton()
+                    LyricsAndQueue()
                 }
-            }, shapes = IconButtonDefaults.shapes()) {
-                Icon(if (repeat == RepeatModes.PREF_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                        contentDescription = when (repeat) {
-                            RepeatModes.PREF_ONE -> "Repeat one"
-                            RepeatModes.PREF_ALL -> "Repeat all"
-                            else -> "Repeat off"
-                        },
-                        tint = if (repeat == RepeatModes.PREF_NONE) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
+            }
+        } else {
+            // Transport on the left; lyrics and the queue on the right.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Transport()
+                Spacer(Modifier.weight(1f))
+                LyricsAndQueue()
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            if (lyricsAvailable) TextButton(onClick = { viewModel.toggleLyrics() }) {
-                Icon(Icons.Default.Lyrics, contentDescription = null); Spacer(Modifier.size(8.dp))
-                Text(if (showLyrics) "Artwork" else "Lyrics")
-            }
-            TextButton(onClick = onQueue) {
-                Icon(xyz.udesh.coffeemusic.ui.compose.components.QueueIcon, contentDescription = null); Spacer(Modifier.size(8.dp))
-                Text("Up next")
-            }
+    }
+}
+
+/** The artist or album under the title: opens its page, or plain text when there's none to open. */
+@Composable
+private fun SongLink(text: String, modifier: Modifier, onClick: (() -> Unit)?) {
+    Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = modifier
+                    .clip(MaterialTheme.shapes.small)
+                    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                    .padding(horizontal = 6.dp, vertical = 4.dp))
+}
+
+@Composable
+private fun ShuffleButton(state: PlayerUiState) {
+    val player: PlayerConnection = koinInject()
+    IconToggleButton(checked = state.shuffle, onCheckedChange = { player.shuffleEnabled = it }, shapes = IconButtonDefaults.toggleableShapes()) {
+        Icon(Icons.Default.Shuffle, contentDescription = if (state.shuffle) "Shuffle on" else "Shuffle off",
+                tint = if (state.shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun RepeatButton(state: PlayerUiState) {
+    val player: PlayerConnection = koinInject()
+    val repeat = state.repeatMode
+    IconButton(onClick = {
+        player.repeatMode = when (repeat) {
+            RepeatModes.PREF_NONE -> RepeatModes.PREF_ALL
+            RepeatModes.PREF_ALL -> RepeatModes.PREF_ONE
+            else -> RepeatModes.PREF_NONE
         }
+    }, shapes = IconButtonDefaults.shapes()) {
+        Icon(if (repeat == RepeatModes.PREF_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                contentDescription = when (repeat) {
+                    RepeatModes.PREF_ONE -> "Repeat one"
+                    RepeatModes.PREF_ALL -> "Repeat all"
+                    else -> "Repeat off"
+                },
+                tint = if (repeat == RepeatModes.PREF_NONE) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
     }
 }
 
