@@ -1,6 +1,13 @@
 package xyz.udesh.coffeemusic.ui.compose.player
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.material3.LocalRippleThemeConfiguration
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.CompositionLocalProvider
+import xyz.udesh.coffeemusic.ui.compose.components.NoFocusRing
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -94,13 +101,20 @@ fun RailMiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier, focusReq
 
     Column(modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SongArtwork(song, Modifier
-                .size(56.dp)
-                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .clip(MaterialTheme.shapes.medium)
-                .clickable(onClick = onExpand)
-                .semantics { contentDescription = "Open player: ${song.title}, ${song.artistName}" },
-                MaterialTheme.shapes.medium)
+        // D-pad focus: a border in the artwork's rounded shape, in place of the ripple's rectangular ring.
+        val interactions = remember { MutableInteractionSource() }
+        val focused by interactions.collectIsFocusedAsState()
+        val shape = MaterialTheme.shapes.medium
+        CompositionLocalProvider(LocalRippleThemeConfiguration provides NoFocusRing) {
+            SongArtwork(song, Modifier
+                    .size(56.dp)
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .then(if (focused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+                    .clip(shape)
+                    .clickable(interactionSource = interactions, indication = ripple(), onClick = onExpand)
+                    .semantics { contentDescription = "Open player: ${song.title}, ${song.artistName}" },
+                    shape)
+        }
         Box(contentAlignment = Alignment.Center) {
             CircularProgressIndicator(
                     progress = { if (state.duration > 0) (position.toFloat() / state.duration).coerceIn(0f, 1f) else 0f },
