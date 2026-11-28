@@ -62,6 +62,18 @@ import androidx.compose.material3.Slider
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
+import xyz.udesh.coffeemusic.ui.compose.theme.SongChangeFade
+import xyz.udesh.coffeemusic.ui.compose.components.ArtworkImage
+import androidx.compose.material.icons.filled.MusicNote
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import coil3.SingletonImageLoader
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import android.content.Context
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.luminance
@@ -153,7 +165,9 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
     // The artwork, blurred under a scrim, fills the background (a setting; off: the plain surface colour).
     val artworkBackground by viewModel.artworkBackground.collectAsStateWithLifecycle()
-    if (artworkBackground) ArtworkBackdrop(song, tv)
+    // The artwork shown: the previous song's stays until the next one's has loaded, then both cross-fade.
+    val artwork = rememberLoadedArtwork(song)
+    if (artworkBackground) ArtworkBackdrop(artwork, tv)
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         // One foreground colour for the bar's buttons and the "Up next" title; the logo uses the accent.
         val barContent = MaterialTheme.colorScheme.onSurface
@@ -198,7 +212,7 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
                     horizontalAlignment = Alignment.CenterHorizontally) {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                     // Lyrics use the whole area; the artwork stays square within it.
-                    ArtOrLyrics(song, showLyrics, if (showLyrics) Modifier.fillMaxSize()
+                    ArtOrLyrics(artwork, showLyrics, if (showLyrics) Modifier.fillMaxSize()
                             else Modifier.aspectRatio(1f, matchHeightConstraintsFirst = maxWidth > maxHeight))
                 }
                 Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true }
@@ -208,12 +222,12 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
             val wide = maxWidth > maxHeight
             if (wide) {
                 Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ArtOrLyrics(song, showLyrics, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
+                    ArtOrLyrics(artwork, showLyrics, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
                     Column(Modifier.weight(1f)) { Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true } }
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.SpaceEvenly) {
-                    ArtOrLyrics(song, showLyrics, Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(1f))
+                    ArtOrLyrics(artwork, showLyrics, Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(1f))
                     Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true }
                 }
             }
@@ -230,7 +244,7 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
  * then a light wash of the theme's primary colour (the artwork's), as the player had before.
  */
 @Composable
-private fun ArtworkBackdrop(song: Song, tv: Boolean) {
+private fun ArtworkBackdrop(artwork: Any?, tv: Boolean) {
     val context = LocalContext.current
     // Phones and tablets: strong enough that bright artwork can't wash out the text and controls,
     // strongest at the bottom where most of them are.
@@ -243,11 +257,11 @@ private fun ArtworkBackdrop(song: Song, tv: Boolean) {
     val tint = MaterialTheme.colorScheme.primary.copy(alpha = if (light) 0.12f else 0.1f)
     val scrim = if (tv) SolidColor(Color.Black.copy(alpha = 0.7f))
             else Brush.verticalGradient(0f to surface.copy(alpha = top), 0.5f to surface.copy(alpha = middle), 1f to surface.copy(alpha = bottom))
-    Crossfade(song.artworkData(), Modifier.fillMaxSize(), label = "backdrop") { model ->
+    Crossfade(artwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "backdrop") { model ->
         Box(Modifier.fillMaxSize()) {
             if (tv) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().blur(40.dp))
-            else AsyncImage(model = remember(model) { ImageRequest.Builder(context).data(model).size(BackdropSize).build() },
+            else AsyncImage(model = remember(model) { backdropRequest(context, model) },
                     contentDescription = null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low,
                     // Light theme: more saturated, so what shows through the light scrim is colour, not grey.
                     colorFilter = if (light) LightBackdropFilter else null,
@@ -264,13 +278,50 @@ private val LightBackdropFilter = ColorFilter.colorMatrix(ColorMatrix().apply { 
 /** Pixels the phone/tablet backdrop is decoded at: small enough that scaling it up blurs it. */
 private const val BackdropSize = 48
 
+private fun backdropRequest(context: Context, model: Any?) = ImageRequest.Builder(context).data(model).size(BackdropSize).build()
+
 @Composable
-private fun ArtOrLyrics(song: Song, showLyrics: Boolean, modifier: Modifier) {
+private fun ArtOrLyrics(artwork: Any?, showLyrics: Boolean, modifier: Modifier) {
     AnimatedContent(showLyrics, modifier = modifier, label = "artwork") { lyrics ->
         if (lyrics) LyricsPanel(Modifier.fillMaxSize())
-        else SongArtwork(song, Modifier.fillMaxSize(), MaterialTheme.shapes.large)
+        else Crossfade(artwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "song artwork") { model ->
+            ArtworkImage(model, Icons.Default.MusicNote, Modifier.fillMaxSize(), MaterialTheme.shapes.large)
+        }
     }
 }
+
+
+/**
+ * The artwork to show for [song]. When the song changes, the previous artwork stays until the next
+ * one is loaded (the player's picture and the backdrop's, so neither shows a placeholder), at most
+ * [ArtworkWaitMs]; then it changes, and the player cross-fades. The first artwork shows at once.
+ */
+@Composable
+private fun rememberLoadedArtwork(song: Song): Any? {
+    val context = LocalContext.current
+    val target = song.artworkData()
+    var shown by remember { mutableStateOf(target) }
+    LaunchedEffect(target) {
+        if (target == shown) return@LaunchedEffect
+        if (target != null) {
+            val loader = SingletonImageLoader.get(context)
+            withTimeoutOrNull(ArtworkWaitMs) {
+                coroutineScope {
+                    launch { loader.execute(ImageRequest.Builder(context).data(target).size(ArtworkPreloadSize).build()) }
+                    launch { loader.execute(backdropRequest(context, target)) }
+                }
+            }
+        }
+        shown = target
+    }
+    return shown
+}
+
+/** Longest the previous artwork stays while the next loads (a slow server shouldn't hold the old one). */
+private const val ArtworkWaitMs = 1500L
+
+/** Pixels the next artwork is loaded at: at least the player's artwork, so it shows from the memory cache. */
+private const val ArtworkPreloadSize = 1024
 
 @Composable
 private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingViewModel, showLyrics: Boolean, lyricsAvailable: Boolean,
@@ -296,7 +347,10 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
 
     @Composable
     fun SongInfo(modifier: Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        // The title and artist fade to the next song's.
+        AnimatedContent(song, Modifier.weight(1f), contentKey = { it.id }, label = "song info",
+                transitionSpec = { fadeIn(SongChangeFade.spec()) togetherWith fadeOut(SongChangeFade.spec()) }) { song ->
+        Column {
             Text(song.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             // TV: artist and album open their pages (offset so the text lines up with the title).
@@ -310,6 +364,7 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
                 SongLink(song.albumName, Modifier.weight(1f, fill = false),
                         onClick = { actions.openAlbum(song) }.takeIf { !song.isRemote || song.albumRemoteId != null })
             }
+        }
         }
         if (!tv) FavoriteButton()
     }

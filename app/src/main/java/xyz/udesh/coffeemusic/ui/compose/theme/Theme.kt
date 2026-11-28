@@ -21,6 +21,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
 import com.materialkolor.PaletteStyle
@@ -59,8 +62,20 @@ fun CoffeeTheme(seedColor: Color? = null, darkTheme: Boolean = isSystemInDarkThe
     }
     // One theme call whatever the seed: switching between two theme composables would rebuild
     // everything inside (the whole app, losing every page's state) when the first song starts.
-    MaterialExpressiveTheme(colorScheme = animateColorScheme(scheme), motionScheme = MotionScheme.expressive(),
-            typography = AppTypography, content = content)
+    // The colours change with the song as its artwork does in the player (SongChangeFade), not with a quick spring.
+    MaterialExpressiveTheme(colorScheme = animateColorScheme(scheme, animationSpec = { SongChangeFade.colorSpec }),
+            motionScheme = MotionScheme.expressive(), typography = AppTypography, content = content)
+}
+
+/**
+ * How the player changes from one song to the next: artwork, backdrop, title and the artwork-seeded
+ * colours fade together. Long and even (ease in and out), because the standard easing makes most of
+ * the change at once, which reads as a jump.
+ */
+object SongChangeFade {
+    const val DURATION_MS = 650
+    fun <T> spec(): TweenSpec<T> = tween(DURATION_MS, easing = EaseInOut)
+    val colorSpec: TweenSpec<Color> = spec()
 }
 
 /** A seed colour extracted from [song]'s artwork, or null while loading / without artwork. */
