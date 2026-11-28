@@ -58,6 +58,8 @@ fun SettingsScreen() {
             SwitchPref(prefs, PreferenceUtil.PREF_FADE, true, "Fade on play/pause", "Smoothly fade audio in and out")
             SwitchPref(prefs, PreferenceUtil.PREF_SHOW_QUALITY, PreferenceUtil.DEFAULT_SHOW_QUALITY, "Show track quality",
                     "Format, bit depth or bit rate, and sample rate below the artwork in the player")
+            SwitchPref(prefs, PreferenceUtil.PREF_ARTWORK_BACKGROUND, PreferenceUtil.DEFAULT_ARTWORK_BACKGROUND, "Artwork background",
+                    "Fill the player's background with the song's artwork, blurred")
 
             Header("Lyrics")
             SwitchPref(prefs, PreferenceUtil.PREF_LRCLIB, PreferenceUtil.DEFAULT_LRCLIB, "Find missing lyrics online",

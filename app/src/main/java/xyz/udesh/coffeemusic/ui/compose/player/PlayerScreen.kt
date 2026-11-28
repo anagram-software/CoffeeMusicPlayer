@@ -62,6 +62,15 @@ import androidx.compose.material3.Slider
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.FilterQuality
+import coil3.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
+import android.os.Build
 import xyz.udesh.coffeemusic.utils.artworkData
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.ui.unit.DpSize
@@ -142,8 +151,9 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
     // TV: Back closes the player, and the song's options are reached from the artist/album links instead.
     val tv = rememberNoTouchscreen()
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
-    // TV: the artwork, blurred and darkened, fills the background.
-    if (tv) ArtworkBackdrop(song)
+    // The artwork, blurred under a scrim, fills the background (a setting; off: the plain surface colour).
+    val artworkBackground by viewModel.artworkBackground.collectAsStateWithLifecycle()
+    if (artworkBackground) ArtworkBackdrop(song, tv)
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         // One foreground colour for the bar's buttons and the "Up next" title; the logo uses the accent.
         val barContent = MaterialTheme.colorScheme.onSurface
@@ -177,7 +187,7 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
                     }
                 })
         if (showQueue) {
-            QueueList(state, Modifier.weight(1f))
+            QueueList(state, artworkBackground, Modifier.weight(1f))
             TextButton(onClick = { showQueue = false }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(8.dp)) { Text("Back to player") }
             return@Column
         }
@@ -212,17 +222,47 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
     }
 }
 
-/** The song's artwork filling the screen, blurred (API 31+) under a dark scrim; cross-fades between songs. */
+/**
+ * The song's artwork filling the screen, blurred, under a scrim; cross-fades between songs.
+ * TV: blurred (API 31+) under a dark scrim. Phones and tablets: a tiny decode scaled up, so it's soft
+ * on every API level (and smoothed by a blur on 31+), under a gradient of the theme's surface colour
+ * (dark: 78% at the top to 92% at the bottom; light: 72% to 86%, over a saturated copy) so text and controls read in both themes,
+ * then a light wash of the theme's primary colour (the artwork's), as the player had before.
+ */
 @Composable
-private fun ArtworkBackdrop(song: Song) {
+private fun ArtworkBackdrop(song: Song, tv: Boolean) {
+    val context = LocalContext.current
+    // Phones and tablets: strong enough that bright artwork can't wash out the text and controls,
+    // strongest at the bottom where most of them are.
+    // Light theme: a little less cover (dark text needs less), over a saturated copy of the artwork.
+    val surface = MaterialTheme.colorScheme.surfaceContainer
+    val light = surface.luminance() > 0.5f
+    val (top, middle, bottom) = if (light) Triple(0.72f, 0.78f, 0.86f) else Triple(0.78f, 0.84f, 0.92f)
+    // The artwork-seeded accent over everything, so the player keeps the colour it had before the backdrop
+    // (the surfaces alone are nearly neutral).
+    val tint = MaterialTheme.colorScheme.primary.copy(alpha = if (light) 0.12f else 0.1f)
+    val scrim = if (tv) SolidColor(Color.Black.copy(alpha = 0.7f))
+            else Brush.verticalGradient(0f to surface.copy(alpha = top), 0.5f to surface.copy(alpha = middle), 1f to surface.copy(alpha = bottom))
     Crossfade(song.artworkData(), Modifier.fillMaxSize(), label = "backdrop") { model ->
         Box(Modifier.fillMaxSize()) {
-            AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop,
+            if (tv) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().blur(40.dp))
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)))
+            else AsyncImage(model = remember(model) { ImageRequest.Builder(context).data(model).size(BackdropSize).build() },
+                    contentDescription = null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low,
+                    // Light theme: more saturated, so what shows through the light scrim is colour, not grey.
+                    colorFilter = if (light) LightBackdropFilter else null,
+                    modifier = Modifier.fillMaxSize().blur(24.dp))
+            Box(Modifier.fillMaxSize().background(scrim))
+            if (!tv) Box(Modifier.fillMaxSize().background(tint))
         }
     }
 }
+
+/** Saturates the light-theme backdrop (dark artwork would otherwise turn grey under the light scrim). */
+private val LightBackdropFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.8f) })
+
+/** Pixels the phone/tablet backdrop is decoded at: small enough that scaling it up blurs it. */
+private const val BackdropSize = 48
 
 @Composable
 private fun ArtOrLyrics(song: Song, showLyrics: Boolean, modifier: Modifier) {
@@ -449,7 +489,7 @@ private fun TrackQuality(label: String?, modifier: Modifier = Modifier) {
 /** The play queue: tap to play, drag to reorder, swipe to remove (a remove button instead without a touchscreen, as on TV). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QueueList(state: PlayerUiState, modifier: Modifier) {
+private fun QueueList(state: PlayerUiState, artworkBackground: Boolean, modifier: Modifier) {
     val player: PlayerConnection = koinInject()
     val actions = LocalAppActions.current
     // Local copy so drags are smooth; moves are sent to the player as they happen.
@@ -495,9 +535,12 @@ private fun QueueList(state: PlayerUiState, modifier: Modifier) {
                             onClick = { player.playAt(index) },
                             modifier = if (index == state.index) Modifier.focusRequester(currentFocus) else Modifier,
                             colors = if (index == state.index) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                            // Opaque (the swipe-to-remove background is behind it), in the player's colour.
-                            // TV: transparent, over the artwork backdrop (no swiping there).
-                            else ListItemDefaults.colors(containerColor = if (noTouch) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer),
+                            // Transparent over the artwork backdrop; otherwise, and while swiped (so the swipe-to-remove
+                            // background behind it doesn't show through), opaque in the player's colour.
+                            else ListItemDefaults.colors(containerColor =
+                                    if (artworkBackground && dismiss.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.Settled)
+                                        Color.Transparent
+                                    else MaterialTheme.colorScheme.surfaceContainer),
                             // The handle is on the left, away from the options button and the right-hand scrolling thumb.
                             leadingContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {

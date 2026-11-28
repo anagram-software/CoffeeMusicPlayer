@@ -56,6 +56,11 @@ class NowPlayingViewModel(
     val lrclibEnabled: StateFlow<Boolean> = prefs.booleanFlow(PreferenceUtil.PREF_LRCLIB, PreferenceUtil.DEFAULT_LRCLIB)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), prefs.getBoolean(PreferenceUtil.PREF_LRCLIB, PreferenceUtil.DEFAULT_LRCLIB))
 
+    /** Whether the player's background is the song's artwork, blurred. */
+    val artworkBackground: StateFlow<Boolean> = prefs.booleanFlow(PreferenceUtil.PREF_ARTWORK_BACKGROUND, PreferenceUtil.DEFAULT_ARTWORK_BACKGROUND)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
+                    prefs.getBoolean(PreferenceUtil.PREF_ARTWORK_BACKGROUND, PreferenceUtil.DEFAULT_ARTWORK_BACKGROUND))
+
     /** Whether the track quality is shown below the artwork. */
     val showQuality: StateFlow<Boolean> = prefs.booleanFlow(PreferenceUtil.PREF_SHOW_QUALITY, PreferenceUtil.DEFAULT_SHOW_QUALITY)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), prefs.getBoolean(PreferenceUtil.PREF_SHOW_QUALITY, PreferenceUtil.DEFAULT_SHOW_QUALITY))
