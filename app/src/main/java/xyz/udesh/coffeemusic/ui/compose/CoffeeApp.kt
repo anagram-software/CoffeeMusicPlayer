@@ -99,6 +99,7 @@ import androidx.compose.material3.LocalRippleThemeConfiguration
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import xyz.udesh.coffeemusic.ui.compose.components.FocusRing
+import xyz.udesh.coffeemusic.ui.compose.components.rememberNoTouchscreen
 import xyz.udesh.coffeemusic.ui.compose.components.isKeyboardNavigation
 import xyz.udesh.coffeemusic.ui.compose.player.PlayerSheetValue
 import androidx.compose.foundation.focusGroup
@@ -279,10 +280,12 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                 // artwork's colours and one container colour, so they read as one surface; pages keep their section.
                 CoffeeTheme(seedColor = seed) {
                 val barColor = MaterialTheme.colorScheme.surfaceContainer
-                // A bar on narrow windows, a rail on wide ones (tablets in landscape, TV). With the rail, the
-                // tabs are centred and the mini player is a compact one at the top of the rail.
+                // A bar on narrow windows, a rail on wide ones (tablets in landscape, TV). On TV the rail's tabs
+                // are centred and the mini player is a compact one at the top of the rail; phones and tablets
+                // keep top-aligned tabs and the mini player under the content.
                 val suiteType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
-                val rail = suiteType != NavigationSuiteType.NavigationBar && suiteType != NavigationSuiteType.ShortNavigationBarCompact &&
+                val tv = rememberNoTouchscreen()
+                val rail = tv && suiteType != NavigationSuiteType.NavigationBar && suiteType != NavigationSuiteType.ShortNavigationBarCompact &&
                         suiteType != NavigationSuiteType.ShortNavigationBarMedium && suiteType != NavigationSuiteType.None
                 val onExpandPlayer = { scope.launch { playerSheet.expand() }; Unit }
                 // Room for the tabs (up to 64dp each) between two rail player spaces.
@@ -299,7 +302,7 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                                     navigationSuiteType = suiteType,
                                     colors = NavigationSuiteDefaults.colors(
                                             navigationBarContainerColor = barColor, navigationRailContainerColor = barColor),
-                                    verticalArrangement = Arrangement.Center,
+                                    verticalArrangement = if (rail) Arrangement.Center else NavigationSuiteDefaults.verticalArrangement,
                                     // The rail player's space is kept whether or not anything plays, so the tabs
                                     // don't move when playback starts or the queue empties.
                                     primaryActionContent = {

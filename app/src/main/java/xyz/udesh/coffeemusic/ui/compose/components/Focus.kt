@@ -1,5 +1,6 @@
 package xyz.udesh.coffeemusic.ui.compose.components
 
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
@@ -47,12 +48,18 @@ val FocusRing = RippleThemeConfiguration(RippleThemeConfiguration.Focus.InsetRin
 /** Material's default focus state (an overlay), for elements that draw their own focus indication. */
 val NoFocusRing = RippleThemeConfiguration(RippleThemeConfiguration.Focus.Opacity)
 
-/** The device has no touchscreen (a TV): touch-only gestures (swipe, drag to reorder) need buttons instead. */
+/**
+ * The device has no touchscreen (a TV): touch-only gestures (swipe, drag to reorder) need buttons instead.
+ * Also what tells TV-only layouts and behaviour apart from phones and tablets, which stay as they were.
+ */
 @Composable
 fun rememberNoTouchscreen(): Boolean {
     val context = LocalContext.current
-    return remember(context) { !context.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) }
+    return remember(context) { context.hasNoTouchscreen() }
 }
+
+/** [rememberNoTouchscreen] outside composition. */
+fun Context.hasNoTouchscreen(): Boolean = !packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
 
 /** The user is navigating with a D-pad or keyboard (focus is shown and moves with keys), not touch. */
 @Composable

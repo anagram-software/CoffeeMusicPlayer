@@ -59,6 +59,10 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import xyz.udesh.coffeemusic.utils.artworkData
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -135,11 +139,14 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
     val showLyrics = lyricsPreferred && lyricsAvailable
     val actions = LocalAppActions.current
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer).safeDrawingPadding()) {
+    // TV: Back closes the player, and the song's options are reached from the artist/album links instead.
+    val tv = rememberNoTouchscreen()
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
+    // TV: the artwork, blurred and darkened, fills the background.
+    if (tv) ArtworkBackdrop(song)
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         // One foreground colour for the bar's buttons and the "Up next" title; the logo uses the accent.
         val barContent = MaterialTheme.colorScheme.onSurface
-        // TV: Back closes the player, and the song's options are reached from the artist/album links instead.
-        val tv = rememberNoTouchscreen()
         CenterAlignedTopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = barContent,
                         navigationIconContentColor = barContent, actionIconContentColor = barContent),
@@ -152,8 +159,11 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
                 },
                 actions = {
                     if (showQueue) {
-                        ShuffleButton(state)
-                        RepeatButton(state)
+                        // TV: shuffle and repeat live here, leaving the transport row centred.
+                        if (tv) {
+                            ShuffleButton(state)
+                            RepeatButton(state)
+                        }
                         IconButton(onClick = { actions.addToPlaylist(state.queue) }) {
                             Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Save queue as playlist")
                         }
@@ -171,16 +181,45 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
             TextButton(onClick = { showQueue = false }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(8.dp)) { Text("Back to player") }
             return@Column
         }
-        // Artwork (or lyrics) centred above the controls, in every window shape: the artwork is as large
-        // as the space left over, the controls span the width.
-        Column(Modifier.weight(1f).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp), verticalArrangement = Arrangement.SpaceEvenly,
-                horizontalAlignment = Alignment.CenterHorizontally) {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                // Lyrics use the whole area; the artwork stays square within it.
-                ArtOrLyrics(song, showLyrics, if (showLyrics) Modifier.fillMaxSize()
-                        else Modifier.aspectRatio(1f, matchHeightConstraintsFirst = maxWidth > maxHeight))
+        if (tv) {
+            // TV: artwork (or lyrics) centred above the controls: the artwork is as large as the space left
+            // over, the controls span the width.
+            Column(Modifier.weight(1f).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp), verticalArrangement = Arrangement.SpaceEvenly,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                    // Lyrics use the whole area; the artwork stays square within it.
+                    ArtOrLyrics(song, showLyrics, if (showLyrics) Modifier.fillMaxSize()
+                            else Modifier.aspectRatio(1f, matchHeightConstraintsFirst = maxWidth > maxHeight))
+                }
+                Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true }
             }
-            Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true }
+        } else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // Phones and tablets: side by side when wider than tall, else artwork above the controls.
+            val wide = maxWidth > maxHeight
+            if (wide) {
+                Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ArtOrLyrics(song, showLyrics, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
+                    Column(Modifier.weight(1f)) { Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true } }
+                }
+            } else {
+                Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.SpaceEvenly) {
+                    ArtOrLyrics(song, showLyrics, Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(1f))
+                    Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true }
+                }
+            }
+        }
+    }
+    }
+}
+
+/** The song's artwork filling the screen, blurred (API 31+) under a dark scrim; cross-fades between songs. */
+@Composable
+private fun ArtworkBackdrop(song: Song) {
+    Crossfade(song.artworkData(), Modifier.fillMaxSize(), label = "backdrop") { model ->
+        Box(Modifier.fillMaxSize()) {
+            AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().blur(40.dp))
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)))
         }
     }
 }
@@ -205,6 +244,7 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
 
     val showQuality by viewModel.showQuality.collectAsStateWithLifecycle()
     // TV: no format pill, and the song's details share the row with the transport, which is centred.
+    // Phones and tablets keep the original layout.
     val tv = rememberNoTouchscreen()
 
     @Composable
@@ -219,9 +259,11 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
         Column(Modifier.weight(1f)) {
             Text(song.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // Artist and album open their pages (offset so the text lines up with the title).
+            // TV: artist and album open their pages (offset so the text lines up with the title).
             val actions = LocalAppActions.current
-            Row(Modifier.offset(x = (-6).dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!tv) Text("${song.artistName} • ${song.albumName}", style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            else Row(Modifier.offset(x = (-6).dp), verticalAlignment = Alignment.CenterVertically) {
                 SongLink(song.artistName, Modifier.weight(1f, fill = false),
                         onClick = { actions.openArtist(song) }.takeIf { !song.isRemote || song.artistRemoteId != null })
                 Text("•", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -326,11 +368,22 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
                 }
             }
         } else {
-            // Transport on the left; lyrics and the queue on the right.
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // Shuffle, the transport and repeat across the width; lyrics and the queue under them.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                ShuffleButton(state)
                 Transport()
-                Spacer(Modifier.weight(1f))
-                LyricsAndQueue()
+                RepeatButton(state)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                if (lyricsAvailable) TextButton(onClick = { viewModel.toggleLyrics() }) {
+                    Icon(Icons.Default.Lyrics, contentDescription = null); Spacer(Modifier.size(8.dp))
+                    Text(if (showLyrics) "Artwork" else "Lyrics")
+                }
+                TextButton(onClick = onQueue) {
+                    Icon(xyz.udesh.coffeemusic.ui.compose.components.QueueIcon, contentDescription = null); Spacer(Modifier.size(8.dp))
+                    Text("Up next")
+                }
             }
         }
     }
@@ -443,7 +496,8 @@ private fun QueueList(state: PlayerUiState, modifier: Modifier) {
                             modifier = if (index == state.index) Modifier.focusRequester(currentFocus) else Modifier,
                             colors = if (index == state.index) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                             // Opaque (the swipe-to-remove background is behind it), in the player's colour.
-                            else ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            // TV: transparent, over the artwork backdrop (no swiping there).
+                            else ListItemDefaults.colors(containerColor = if (noTouch) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer),
                             // The handle is on the left, away from the options button and the right-hand scrolling thumb.
                             leadingContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {

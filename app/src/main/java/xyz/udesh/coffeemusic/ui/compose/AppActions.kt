@@ -1,5 +1,6 @@
 package xyz.udesh.coffeemusic.ui.compose
 
+import xyz.udesh.coffeemusic.ui.compose.components.hasNoTouchscreen
 import android.content.Context
 import android.content.Intent
 import androidx.compose.material3.SnackbarHostState
@@ -99,11 +100,14 @@ class AppActions(
     var dialog by mutableStateOf<AppDialog?>(null)
 
     // Playback
-    /** Plays [songs] from [index]; with [openPlayer] (albums and artists) the full player opens too. */
+    /** TV: playing an album or artist opens the full player (phones and tablets stay on the page). */
+    private val tv = context.hasNoTouchscreen()
+
+    /** Plays [songs] from [index]; with [openPlayer] (albums and artists) the full player opens too, on TV only. */
     fun play(songs: List<Song>, index: Int = 0, openPlayer: Boolean = false) {
         if (songs.isEmpty()) return
         connectedPlayer()?.setQueue(songs, index, true)
-        if (openPlayer) setPlayerExpanded(true)
+        if (openPlayer && tv) setPlayerExpanded(true)
     }
 
     fun shuffle(songs: List<Song>, openPlayer: Boolean = false) = play(songs.shuffled(), openPlayer = openPlayer)

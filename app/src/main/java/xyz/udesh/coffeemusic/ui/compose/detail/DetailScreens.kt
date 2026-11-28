@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import xyz.udesh.coffeemusic.ui.compose.components.DefaultScrolling
 import xyz.udesh.coffeemusic.ui.compose.components.BelowTopBarScrolling
 import xyz.udesh.coffeemusic.ui.compose.components.initialFocus
+import xyz.udesh.coffeemusic.ui.compose.components.rememberNoTouchscreen
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import xyz.udesh.coffeemusic.ui.compose.components.rememberScaffoldFocus
@@ -208,15 +209,14 @@ private fun HeaderScaffold(title: String, listState: LazyListState?, actions: @C
 
 private val HeaderArtShape = RoundedCornerShape(12.dp)
 
-/** From this width the header puts the artwork beside the details instead of above them. */
+/** From this width the header (on TV) puts the artwork beside the details instead of above them. */
 private val WideHeaderMinWidth = 600.dp
 
 /**
  * Album / artist header, as in the web player on mobile: the artwork on a rounded square, then the
  * [kind] label, the title, a [subtitle] (tappable with [onSubtitleClick]), [pills] (year, genre...),
- * a [details] line (song count, length) and the [buttons] row. Centred under the artwork on narrow
- * windows; on wide ones (tablets, TV) the details sit beside the artwork, aligned to its start, so the
- * songs start higher up.
+ * a [details] line (song count, length) and the [buttons] row. Centred under the artwork; on a wide
+ * TV screen the details sit beside the artwork, aligned to its start, so the songs start higher up.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -233,11 +233,13 @@ private fun DetailHeader(
     // With a D-pad, focusing a header control (Play, the artist link) shows the whole header, artwork included.
     val bringIntoView = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
+    val tv = rememberNoTouchscreen()
     BoxWithConstraints(Modifier
             .fillMaxWidth()
             .bringIntoViewRequester(bringIntoView)
             .onFocusChanged { if (it.hasFocus) scope.launch { bringIntoView.bringIntoView() } }) {
-        val wide = maxWidth >= WideHeaderMinWidth
+        // TV only: phones and tablets keep the centred header at any width.
+        val wide = tv && maxWidth >= WideHeaderMinWidth
         val details: @Composable (Alignment.Horizontal, TextAlign) -> Unit = { align, textAlign ->
             HeaderDetails(kind, title, subtitle, onSubtitleClick, pills, details, align, textAlign, buttons)
         }

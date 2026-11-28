@@ -14,7 +14,11 @@ import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.gestures.snapTo
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -224,10 +228,21 @@ fun PlayerSheetHost(state: PlayerSheetState, initialFocus: FocusRequester? = nul
                         scaleX = scale
                         scaleY = scale
                         transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
+                    // Rounded corners while it moves, clipped on the canvas: a layer's outline clip (graphicsLayer
+                    // shape/clip, Modifier.clip) stayed on the open player's top corners on Android TV.
+                    .drawWithContent {
                         val radius = maxOf((1f - state.progress) * cornerMax * 4f, backProgress * cornerMax).coerceAtMost(cornerMax)
-                        shape = if (radius > 0f) RoundedCornerShape(topStart = radius, topEnd = radius,
-                                bottomStart = backProgress * cornerMax, bottomEnd = backProgress * cornerMax) else RoundedCornerShape(0f)
-                        clip = radius > 0f
+                        if (radius <= 0f) drawContent()
+                        else {
+                            val bottom = backProgress * cornerMax
+                            val path = Path().apply {
+                                addRoundRect(RoundRect(0f, 0f, size.width, size.height, topLeftCornerRadius = CornerRadius(radius),
+                                        topRightCornerRadius = CornerRadius(radius), bottomRightCornerRadius = CornerRadius(bottom),
+                                        bottomLeftCornerRadius = CornerRadius(bottom)))
+                            }
+                            clipPath(path) { this@drawWithContent.drawContent() }
+                        }
                     }
                     // Pulling lists down to close is a touch gesture. With a D-pad, focus scrolls lists into
                     // view, and what a list can't scroll would move the player.
