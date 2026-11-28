@@ -23,11 +23,14 @@ enum class RecCategory(
         val path: String,
         val params: List<Pair<String, String>>,
         val empty: String,
-        /** Release cards show the full date instead of the year. */
+        /** Release cards and song rows show the (release's) full date instead of the year / nothing. */
         val showDate: Boolean = false,
 ) {
     NEW_RELEASES("New from your artists", RecKind.RELEASE, "/releases/new", listOf("scope" to "library"),
             "No new or upcoming releases from your artists lately", showDate = true),
+    /** Tracks from recent singles, EPs and albums by your artists, then by artists like them; each plays alone. */
+    NEW_SONGS("New songs for you", RecKind.SONG, "/recommendations/songs/new", emptyList(),
+            "No new songs from your artists or artists like them lately", showDate = true),
     ARTISTS("Artists for you", RecKind.ARTIST, "/recommendations/artists", emptyList(),
             "No artist recommendations yet. They appear after Coffee Recs finishes its first run."),
     ALBUMS("Albums for you", RecKind.RELEASE, "/recommendations/albums", listOf("source" to "related"),

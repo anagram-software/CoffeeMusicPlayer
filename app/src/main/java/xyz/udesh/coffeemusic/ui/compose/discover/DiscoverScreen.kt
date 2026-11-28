@@ -52,8 +52,8 @@ private val CardWidth = 150.dp
 private val ArtistWidth = 128.dp
 
 /**
- * Discover: recommendations from Coffee Recs as Home-like sections (new releases, artists, albums,
- * songs, missing albums, new from recommended artists), each with "See all" for its whole list.
+ * Discover: recommendations from Coffee Recs as Home-like sections (new releases, new songs, artists,
+ * albums, songs, missing albums, new from recommended artists), each with "See all" for its whole list.
  * Songs are a short list rather than a row of cards.
  */
 @Composable
@@ -90,7 +90,7 @@ private fun LazyListScope.section(section: DiscoverSection, actions: RecActions,
         SectionHeader(category.title) { TextButton(onClick = onSeeAll) { Text("See all") } }
     }
     when (category.kind) {
-        RecKind.SONG -> items(section.items, key = { "${category.name}:${it.mbid}" }) { RecSongRow(it, actions, it.mbid in liked) }
+        RecKind.SONG -> items(section.items, key = { "${category.name}:${it.mbid}" }) { RecSongRow(it, actions, it.mbid in liked, category.showDate) }
         RecKind.ARTIST -> item(key = "row:${category.name}") {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(section.items, key = { it.mbid }) { RecArtistCard(it, actions, it.mbid in liked, Modifier.width(ArtistWidth)) }
@@ -139,7 +139,7 @@ fun DiscoverCategoryScreen(category: RecCategory) {
                     item(key = "count") { Count(state.total, Modifier.padding(horizontal = 16.dp)) }
                     items(state.items, key = { it.mbid }) { item: RecItem ->
                         if (category.kind == RecKind.ARTIST) RecArtistRow(item, actions, item.mbid in liked)
-                        else RecSongRow(item, actions, item.mbid in liked)
+                        else RecSongRow(item, actions, item.mbid in liked, category.showDate)
                     }
                     listFooter(state, viewModel::loadMore)?.let { footer -> item(key = "footer") { footer() } }
                 }

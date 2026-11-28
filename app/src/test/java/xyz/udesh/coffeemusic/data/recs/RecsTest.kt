@@ -81,6 +81,22 @@ class RecsTest {
         assertNull(page.items[1].coverUrl)
     }
 
+    @Test fun `parses a new song with its release and hides the reason step the row shows`() {
+        val page = RecsApi.json.decodeFromString(RecPage.serializer(), """
+            {"total": 2, "items": [
+              {"mbid": "r1", "kind": "recording", "name": "Song", "musicbrainz_url": "https://mb/r1",
+               "reason": ["From X's new album Big Album", "X and Y are similar"], "release_name": "Big Album",
+               "release_group_mbid": "rg1", "first_release_date": "2026-11-20", "cover_url": "https://c/rg1"},
+              {"mbid": "r2", "kind": "recording", "name": "Single", "musicbrainz_url": "https://mb/r2",
+               "reason": ["New single from Z"], "release_group_mbid": "rg2"}
+            ]}""".trimIndent())
+        val (album, single) = page.items
+        assertEquals("rg1", album.releaseGroupMbid)
+        assertEquals("X and Y are similar", album.reasonText)
+        assertEquals("", single.reasonText)
+        assertNull(RecItem("s", "recording", "Old", reason = listOf("A top track by X")).releaseGroupMbid)
+    }
+
     @Test fun `hiddenBy covers the item and anything credited to it`() {
         val album = RecItem("a", "release-group", "Album", artistCredit = listOf(RecCredit("x", "X")))
         assertTrue(hiddenBy(album, setOf("a")))

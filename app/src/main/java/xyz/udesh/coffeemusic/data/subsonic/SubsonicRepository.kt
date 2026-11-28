@@ -241,19 +241,24 @@ class SubsonicRepository(context: Context) {
      */
     suspend fun addAlbumToLibrary(albumId: String, missing: List<Song>) {
         val externalAlbum = externalAlbumId(albumId, missing)
-        if (externalAlbum != null) {
-            client().call("star", listOf("albumId" to externalAlbum))
-        } else {
-            val client = client()
-            withContext(Dispatchers.IO) {
-                for (song in missing) {
-                    val id = song.remoteId ?: continue
-                    // A failed song shouldn't stop the rest.
-                    runCatching { Http.client.newCall(Request.Builder().url(client.url("stream", listOf("id" to id))).build()).execute().close() }
-                }
+        if (externalAlbum != null) client().call("star", listOf("albumId" to externalAlbum))
+        else addSongsToLibrary(missing)
+        _addedAlbums.update { it + albumId }
+    }
+
+    /**
+     * Has Octo-Fiesta download provider [songs] into the library: starts streaming each and hangs up
+     * once it begins, and the server finishes the download anyway. Library songs are skipped.
+     */
+    suspend fun addSongsToLibrary(songs: List<Song>) {
+        val client = client()
+        withContext(Dispatchers.IO) {
+            for (song in songs) {
+                val id = song.remoteId?.takeIf(::isExternalId) ?: continue
+                // A failed song shouldn't stop the rest.
+                runCatching { Http.client.newCall(Request.Builder().url(client.url("stream", listOf("id" to id))).build()).execute().close() }
             }
         }
-        _addedAlbums.update { it + albumId }
     }
 
     private suspend fun getArtist(artistId: String): SubArtist =

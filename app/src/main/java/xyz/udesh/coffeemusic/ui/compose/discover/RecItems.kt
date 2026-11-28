@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.LibraryAdd
+import xyz.udesh.coffeemusic.data.subsonic.isExternal
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -118,6 +121,19 @@ class RecActions(
         recs.resolveSong(item)?.let { app.play(listOf(it)) } ?: notFound(item)
     }
 
+    /** Opens the add-to-playlist dialog for the song as found on the server (library or provider). */
+    fun addSongToPlaylist(item: RecItem) = run(item) {
+        recs.resolveSong(item)?.let { app.addToPlaylist(listOf(it)) } ?: notFound(item)
+    }
+
+    /** Has the server (Octo-Fiesta) download a provider song into the library. */
+    fun addSongToLibrary(item: RecItem) = run(item) {
+        val song = recs.resolveSong(item) ?: return@run notFound(item)
+        if (!song.isExternal) return@run app.message("“${song.title}” is already in your library")
+        subsonic.addSongsToLibrary(listOf(song))
+        app.message("Adding “${song.title}” to your library. It'll appear once the server has downloaded it.")
+    }
+
     fun toggleLike(item: RecItem) = scope.launch {
         try {
             if (recs.toggleLike(item)) app.message("Liked “${item.name}”. Recommendations will lean towards it.")
@@ -150,8 +166,13 @@ class RecActions(
         }
     }
 
-    /** The item's options menu: rating, then MusicBrainz. */
-    fun options(item: RecItem, liked: Boolean) = app.customOptions(listOf(
+    /** The item's options menu: for songs, add to a playlist or the library; then rating, then MusicBrainz. */
+    fun options(item: RecItem, liked: Boolean) = app.customOptions(listOfNotNull(
+            if (item.kind != "recording") null else listOfNotNull(
+                    OptionsExtra(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist") { addSongToPlaylist(item) },
+                    // Not for songs the service already knows are in the library.
+                    if (item.subsonicId != null) null
+                    else OptionsExtra(Icons.Default.LibraryAdd, "Add to library") { addSongToLibrary(item) }),
             listOf(
                     if (liked) OptionsExtra(Icons.Filled.ThumbUp, "Remove like") { toggleLike(item) }
                     else OptionsExtra(Icons.Outlined.ThumbUp, "More like this") { toggleLike(item) },
@@ -245,8 +266,11 @@ fun RecArtistRow(item: RecItem, actions: RecActions, liked: Boolean) {
 
 /** A recommended song: tap plays it (just it). */
 @Composable
-fun RecSongRow(item: RecItem, actions: RecActions, liked: Boolean) {
+fun RecSongRow(item: RecItem, actions: RecActions, liked: Boolean, showDate: Boolean = false) {
     val details = listOfNotNull(item.artists.joinToString(", ").ifEmpty { null }, item.releaseName).joinToString(" • ")
+    // [showDate]: the release date leads the reason line ("20 Nov 2026 · You have X").
+    val reason = listOfNotNull(if (showDate) formatPartialDate(item.firstReleaseDate) else null,
+            item.reasonText.ifEmpty { null }).joinToString(" · ")
     RecRow(item, actions, liked, onClick = { actions.playSong(item) },
             leading = {
                 Box(Modifier.size(48.dp)) {
@@ -255,7 +279,7 @@ fun RecSongRow(item: RecItem, actions: RecActions, liked: Boolean) {
                 }
             },
             supporting = details.ifEmpty { null },
-            reason = item.reasonText.ifEmpty { null },
+            reason = reason.ifEmpty { null },
             trailingText = item.lengthMs?.takeIf { it > 0 }?.let(::formatDuration))
 }
 

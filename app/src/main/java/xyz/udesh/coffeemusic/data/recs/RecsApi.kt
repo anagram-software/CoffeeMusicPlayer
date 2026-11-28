@@ -48,18 +48,23 @@ data class RecItem(
         @SerialName("primary_type") val primaryType: String? = null,
         @SerialName("secondary_types") val secondaryTypes: List<String>? = null,
         val upcoming: Boolean? = null,
-        /** Songs: the album it's on. */
+        /** Songs: the album it's on (new songs: the single, EP or album it's from). */
         @SerialName("release_name") val releaseName: String? = null,
         @SerialName("length_ms") val lengthMs: Long? = null,
+        /** New songs: the release group it's from ([coverUrl], [releaseName] and [firstReleaseDate] are that release's). */
+        @SerialName("release_group_mbid") val releaseGroupMbid: String? = null,
 ) {
     /** Credited artist names, e.g. ["Daft Punk", "Pharrell Williams"]. */
     val artists: List<String> get() = artistCredit.orEmpty().mapNotNull { it.name?.takeIf(String::isNotBlank) }
 
-    /** The reason path without the step a card already shows ("By X", "New from X", "A top track by X"). */
+    /**
+     * The reason path without the step a card or row already shows ("By X", "New from X", "A top track by X",
+     * and new songs' "New single from X" / "From X's new album Y", which the row's artist, release and date cover).
+     */
     val reasonText: String get() = reason.filterNot { REASON_SHOWN.containsMatchIn(it) }.joinToString(" · ")
 
     private companion object {
-        val REASON_SHOWN = Regex("^(By|New from|A top track by) ")
+        val REASON_SHOWN = Regex("^(By |New from |A top track by |New single from |From .+'s new (album|EP) )")
     }
 }
 
