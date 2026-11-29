@@ -115,7 +115,10 @@ fun rememberArtworkSeed(data: Any?, key: Any? = null): Color? {
 fun ArtworkTint(seed: Color?, darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val base = MaterialTheme.colorScheme
     val target = remember(seed, darkTheme) { seed?.let { artworkColorScheme(it, darkTheme) } } ?: base
-    MaterialExpressiveTheme(colorScheme = animateColorScheme(target), motionScheme = MotionScheme.expressive(), typography = AppTypography, content = content)
+    MaterialExpressiveTheme(colorScheme = animateColorScheme(target), motionScheme = MotionScheme.expressive(), typography = AppTypography) {
+        SharePageColors()
+        content()
+    }
 }
 
 /**

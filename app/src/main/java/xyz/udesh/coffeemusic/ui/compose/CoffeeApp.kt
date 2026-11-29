@@ -119,6 +119,11 @@ import androidx.compose.runtime.snapshotFlow
 import xyz.udesh.coffeemusic.ui.compose.search.SearchScreen
 import xyz.udesh.coffeemusic.ui.compose.settings.SettingsScreen
 import xyz.udesh.coffeemusic.ui.compose.theme.CoffeeTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.runtime.movableContentOf
+import xyz.udesh.coffeemusic.ui.compose.theme.LocalPageColors
+import xyz.udesh.coffeemusic.ui.compose.theme.PageColors
 import xyz.udesh.coffeemusic.ui.compose.theme.Section
 import xyz.udesh.coffeemusic.ui.compose.theme.SectionTheme
 import xyz.udesh.coffeemusic.ui.compose.theme.rememberArtworkSeed
@@ -273,7 +278,8 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
             }
         }
 
-        SectionTheme(section) { CompositionLocalProvider(LocalAppActions provides actions, LocalDownloadedIds provides downloadedIds,
+        val pageColors = remember { PageColors() }
+        SectionTheme(section) { CompositionLocalProvider(LocalAppActions provides actions, LocalDownloadedIds provides downloadedIds, LocalPageColors provides pageColors,
                 LocalRippleThemeConfiguration provides FocusRing) {
             Box(Modifier.fillMaxSize().onSizeChanged { playerSheet.updateHeight(it.height.toFloat()) }) {
                 // The navigation bar (down through the system navigation area) and the mini player share the
@@ -364,8 +370,17 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                         }
                     }
                 }
-                OptionsMenuHost(actions)
-                AppDialogHost(actions)
+                // Menus and dialogs take the colours of what they open over: the full player's, else the
+                // page's own (artwork-tinted pages, Favorites), else the section's.
+                val pageScheme = pageColors.scheme
+                // Movable, so an open dialog keeps its state if the colours' source changes under it.
+                val overlays = remember(actions) { movableContentOf { OptionsMenuHost(actions); AppDialogHost(actions) } }
+                when {
+                    playerState.song != null && playerSheet.isVisible -> CoffeeTheme(seedColor = seed, content = overlays)
+                    pageScheme != null -> MaterialExpressiveTheme(colorScheme = pageScheme, motionScheme = MotionScheme.expressive(),
+                            typography = MaterialTheme.typography, content = overlays)
+                    else -> overlays()
+                }
             }
         } }
     }

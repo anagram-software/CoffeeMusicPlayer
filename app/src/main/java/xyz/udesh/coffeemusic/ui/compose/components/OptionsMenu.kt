@@ -59,6 +59,7 @@ import xyz.udesh.coffeemusic.data.download.DownloadRepository
 import xyz.udesh.coffeemusic.data.download.DownloadStatus
 import xyz.udesh.coffeemusic.data.download.downloadSummary
 import xyz.udesh.coffeemusic.data.subsonic.SubsonicRepository
+import xyz.udesh.coffeemusic.model.Playlist
 import xyz.udesh.coffeemusic.model.Song
 import xyz.udesh.coffeemusic.ui.compose.AppActions
 import xyz.udesh.coffeemusic.ui.compose.LocalAppActions
@@ -198,7 +199,10 @@ private fun songActions(target: OptionsTarget.ForSong, actions: AppActions): Lis
                     MenuAction(Icons.Default.SkipNext, "Play next") { actions.queue(songs, next = true) },
                     MenuAction(QueueIcon, "Add to queue") { actions.queue(songs, next = false) }),
             listOfNotNull(
-                    MenuAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist") { actions.addToPlaylist(songs) },
+                    // Not offering the playlist the song is opened from.
+                    MenuAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist") {
+                        actions.addToPlaylist(songs, target.playlist?.takeIf { it.type == Playlist.USER }?.id)
+                    },
                     target.playlist?.takeIf { !it.readonly }?.let { playlist ->
                         MenuAction(Icons.Default.RemoveCircleOutline, "Remove from ${playlist.title}") { actions.removeFromPlaylist(playlist, song) }
                     },
@@ -235,7 +239,7 @@ private fun collectionActions(target: OptionsTarget.ForCollection, actions: AppA
                     MenuAction(Icons.Default.SkipNext, "Play next") { actions.queue(songs, next = true) },
                     MenuAction(QueueIcon, "Add to queue") { actions.queue(songs, next = false) }),
             listOfNotNull(
-                    MenuAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist") { actions.addToPlaylist(songs, target.playlist?.id) },
+                    MenuAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist") { actions.addToPlaylist(songs, target.playlist?.takeIf { it.type == Playlist.USER }?.id) },
                     MenuAction(Icons.Default.FavoriteBorder, "Add to favorites") { actions.addToFavorites(songs) },
                     MenuAction(Icons.Default.Download, "Download") { actions.download(songs) }
                             .takeIf { summary.total > 0 && summary.done + summary.active < summary.total },

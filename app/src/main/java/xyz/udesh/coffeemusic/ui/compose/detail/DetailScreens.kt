@@ -133,6 +133,7 @@ import xyz.udesh.coffeemusic.ui.compose.components.withPageBottom
 import org.koin.compose.viewmodel.koinViewModel
 import xyz.udesh.coffeemusic.ui.compose.components.ArtworkImage
 import xyz.udesh.coffeemusic.ui.compose.components.DownloadButton
+import xyz.udesh.coffeemusic.ui.compose.theme.SharePageColors
 import xyz.udesh.coffeemusic.data.download.DownloadRepository
 import xyz.udesh.coffeemusic.utils.CoverArt
 import xyz.udesh.coffeemusic.utils.PlaylistPlays
@@ -700,7 +701,7 @@ fun PlaylistDetailScreen(playlistId: Long, type: Int, title: String, remoteId: S
     // Header art: the server playlist's cover (by its cover art ID, which changes with the artwork), else its first song's artwork.
     // Favorites keeps the Favorites pink (and its heart) instead of taking its first song's colours.
     if (type == Playlist.FAVORITES) {
-        SectionTheme(Section.FAVORITES) { PlaylistDetailContent(viewModel, null, playlistId, type, title, remoteId, readonly) }
+        SectionTheme(Section.FAVORITES) { SharePageColors(); PlaylistDetailContent(viewModel, null, playlistId, type, title, remoteId, readonly) }
         return
     }
     val artwork = remoteId?.let { CoverArt(coverArt ?: it) } ?: songs?.firstOrNull()?.artworkData()
