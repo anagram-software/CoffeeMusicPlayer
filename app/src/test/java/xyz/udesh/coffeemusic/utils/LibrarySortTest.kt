@@ -38,6 +38,13 @@ class LibrarySortTest {
     }
 
     @Test
+    fun `never played playlists are newest first`() {
+        val d = playlist(4, "Drive", songs = 3, created = 40)
+        val sorted = (all + d).sortedPlaylists(SortState(SortManager.PlaylistSort.RECENTLY_PLAYED, ascending = false)) { played[PlaylistPlays.key(it)] }
+        assertEquals(listOf(downloads, b, c, d, a), sorted)
+    }
+
+    @Test
     fun `ascending reverses the user's playlists only`() {
         val sorted = all.sortedPlaylists(SortState(SortManager.PlaylistSort.SONG_COUNT, ascending = true)) { null }
         assertEquals(listOf(downloads, a, c, b), sorted)

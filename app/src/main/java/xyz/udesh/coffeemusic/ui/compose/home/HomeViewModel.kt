@@ -9,6 +9,8 @@ import xyz.udesh.coffeemusic.data.RecentItem
 import xyz.udesh.coffeemusic.data.mergeRecent
 import xyz.udesh.coffeemusic.data.observeRecentlyPlayed
 import xyz.udesh.coffeemusic.utils.PlaylistPlays
+import xyz.udesh.coffeemusic.ui.compose.components.SortSettings
+import xyz.udesh.coffeemusic.ui.compose.components.sortedPlaylists
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.emitAll
@@ -65,8 +67,14 @@ class HomeViewModel(sourceStore: MusicSourceStore, mediaRepository: MediaReposit
     }
 
     /** Null while loading. */
-    val content: StateFlow<HomeContent?> = (if (isServer) serverContent() else deviceContent(mediaRepository))
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val content: StateFlow<HomeContent?> = combine(
+            if (isServer) serverContent() else deviceContent(mediaRepository),
+            SortSettings.playlists.state,
+            PlaylistPlays.plays.filterNotNull()
+    ) { content, sort, plays ->
+        // The playlists row follows the Playlists page's order (recently played by default).
+        content.copy(playlists = content.playlists.sortedPlaylists(sort) { plays[PlaylistPlays.key(it)] })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private fun deviceContent(mediaRepository: MediaRepository): Flow<HomeContent> {
         fun albumsOf(type: Int) = mediaRepository.observePlaylistSongs(0, type).map { albums(it) }

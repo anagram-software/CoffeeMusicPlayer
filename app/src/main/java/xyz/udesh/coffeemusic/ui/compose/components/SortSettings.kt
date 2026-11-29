@@ -62,7 +62,7 @@ fun List<Artist>.sortedArtists(state: SortState): List<Artist> = sortedBy(state,
 
 /**
  * Playlists in [state]'s order, with the smart playlists (Downloads, recently added...) kept on top.
- * Recently played uses [lastPlayed] (from [PlaylistPlays]; never played counts as oldest).
+ * Recently played uses [lastPlayed] (from [PlaylistPlays]; never played counts as oldest, then by creation).
  */
 fun List<Playlist>.sortedPlaylists(state: SortState, lastPlayed: (Playlist) -> Long?): List<Playlist> {
     val (user, smart) = partition { it.type == Playlist.USER }
@@ -70,7 +70,7 @@ fun List<Playlist>.sortedPlaylists(state: SortState, lastPlayed: (Playlist) -> L
         SortManager.PlaylistSort.NAME -> user.sortedWith { a, b -> compareString(a.title, b.title) }
         SortManager.PlaylistSort.SONG_COUNT -> user.sortedBy { it.songCount ?: 0 }
         SortManager.PlaylistSort.RECENTLY_ADDED -> user.sortedBy { it.created }
-        else -> user.sortedBy { lastPlayed(it) ?: Long.MIN_VALUE }
+        else -> user.sortedWith(compareBy<Playlist> { lastPlayed(it) ?: Long.MIN_VALUE }.thenBy { it.created })
     }
     return smart + if (state.ascending) ascending else ascending.reversed()
 }
