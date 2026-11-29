@@ -106,6 +106,9 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.reorderable)
     implementation(libs.materialkolor)
+    // Home-screen widget (Compose for widgets, Material 3)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
 
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)

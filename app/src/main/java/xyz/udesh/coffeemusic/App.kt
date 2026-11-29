@@ -1,5 +1,9 @@
 package xyz.udesh.coffeemusic
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import xyz.udesh.coffeemusic.utils.ProcessLifecycleScope
+import xyz.udesh.coffeemusic.widget.WidgetPreviews
 import android.app.Application
 import android.os.StrictMode
 import coil3.ImageLoader
@@ -28,6 +32,8 @@ class App : Application(), SingletonImageLoader.Factory {
         instance = this
 
         TagOptionSingleton.getInstance().isAndroid = true
+        // The home-screen widget's preview in the widget picker (once per version, off the main thread).
+        ProcessLifecycleScope.launch(Dispatchers.IO) { WidgetPreviews.publish(this@App) }
     }
 
     /** Debug builds log disk/network access on the main thread and leaked resources. */

@@ -136,37 +136,16 @@
             </intent-filter>
         </receiver>
 
-        <!-- Widget -->
-
-        <activity
-            android:name=".widget.AppWidgetConfigureActivity"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
-
+        <!-- Home-screen widget (Glance) -->
         <receiver
-            android:name=".widget.MediumAppWidget"
+            android:name=".widget.NowPlayingWidgetReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/medium_widget_info" />
-        </receiver>
-        <receiver
-            android:name=".widget.BigAppWidget"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/big_app_widget_info" />
+                android:resource="@xml/now_playing_widget_info" />
         </receiver>
 
         <meta-data

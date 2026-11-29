@@ -10,6 +10,7 @@ core-ktx = "1.19.1"
 lifecycle = "2.11.0"
 navigation = "2.10.2"
 palette = "1.1.0"
+glance = "1.2.0"
 preference = "1.2.1"
 material = "1.14.0"
 media3 = "1.11.1"
@@ -39,6 +40,8 @@ profileinstaller = "1.4.1"
 uiautomator = "2.4.1"
 
 [libraries]
+androidx-glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
+androidx-glance-material3 = { module = "androidx.glance:glance-material3", version.ref = "glance" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 androidx-constraintlayout = { module = "androidx.constraintlayout:constraintlayout", version.ref = "constraintlayout" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }

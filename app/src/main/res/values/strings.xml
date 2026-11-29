@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">Coffee Player</string>
+    <string name="widget_description">The playing song over its artwork, with progress and controls</string>
     <string name="launcher_name">Music</string>
     <string name="action_pause">Pause</string>
     <string name="meta_album_art">Album Art</string>
@@ -10,10 +11,7 @@
 
     // Sort Actions
     <string name="info_song">1 Song</string>
-    <string name="info_album">Album</string>
     <string name="info_navigation">NAVIGATION</string>
-    <string name="info_title">Title</string>
-    <string name="info_artist">Artist</string>
     <string name="info_track">Album Track #</string>
     <string name="info_disc">Disc #</string>
     <string name="info_genre">Genre</string>
@@ -22,10 +20,6 @@
     <string name="action_toggle_lyrics">Show/Hide Lyrics</string>
     <string name="msg_select_lyrics">SELECT LYRICS</string>
     <string name="action_delete_image">Delete Artist Image</string>
-    <string name="action_done">Done</string>
-    <string name="info_theme">Theme</string>
-    <string name="info_buttons">Buttons</string>
-    <string name="info_opacity">Opacity</string>
     <string name="info_lyrics_caps">LYRICS</string>
     <string name="action_ok">OK</string>
     <string name="msg_sd_permission">Coffee Player need SD card permission to edit this song.\n\n

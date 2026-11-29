@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bar widget's scrim over the artwork (tinted with the theme's surface colour in code):
+     even, as text and controls span the whole bar. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="0" android:startColor="#D9FFFFFF" android:endColor="#B3FFFFFF" />
+</shape>

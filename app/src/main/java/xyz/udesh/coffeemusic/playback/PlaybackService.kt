@@ -3,6 +3,7 @@ package xyz.udesh.coffeemusic.playback
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
@@ -31,12 +32,16 @@ import xyz.udesh.coffeemusic.data.metabrainz.ListenBrainzScrobbler
 import xyz.udesh.coffeemusic.data.subsonic.SubsonicRepository
 import xyz.udesh.coffeemusic.ui.MainActivity
 import xyz.udesh.coffeemusic.utils.PreferenceUtil
-import xyz.udesh.coffeemusic.widget.BigAppWidget
-import xyz.udesh.coffeemusic.widget.MediumAppWidget
+import xyz.udesh.coffeemusic.widget.WidgetData
+import xyz.udesh.coffeemusic.widget.WidgetSong
+import xyz.udesh.coffeemusic.widget.WidgetTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
@@ -104,6 +109,17 @@ class PlaybackService : MediaLibraryService() {
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply {
             setSmallIcon(R.drawable.ic_notification)
         })
+        running = this
+    }
+
+    /** The widget's transport buttons while the service runs (main thread): through the session's player, as other controllers. */
+    fun widgetTransport(action: WidgetTransport) {
+        val sessionPlayer = session?.player ?: return
+        when (action) {
+            WidgetTransport.PLAY_PAUSE -> if (sessionPlayer.isPlaying) sessionPlayer.pause() else sessionPlayer.play()
+            WidgetTransport.NEXT -> sessionPlayer.seekToNext()
+            WidgetTransport.PREVIOUS -> sessionPlayer.seekToPrevious()
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -117,9 +133,11 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        running = null
         scrobbleIfDue()
         saveQueue()
-        updateWidgets(PlaybackEvents.PLAYBACK_STATE_CHANGED)
+        widgetProgress?.cancel()
+        if (::player.isInitialized) WidgetData.stopped(this, player.currentPosition.coerceAtLeast(0))
         session?.run {
             player.release()
             release()
@@ -176,6 +194,10 @@ class PlaybackService : MediaLibraryService() {
                 player.pause()
         }
 
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) updateWidgets(PlaybackEvents.PLAYBACK_STATE_CHANGED)
+        }
+
         override fun onRepeatModeChanged(repeatMode: Int) {
             prefs.edit { putInt(PreferenceUtil.REPEAT_MODE, RepeatModes.toPreference(repeatMode)) }
         }
@@ -213,11 +235,32 @@ class PlaybackService : MediaLibraryService() {
         queueStore.save(songs, player.currentMediaItemIndex, player.currentPosition)
     }
 
+    /** Pushes the song, play state and position to the home-screen widget; while playing, keeps its progress moving. */
+    @Suppress("UNUSED_PARAMETER")
     private fun updateWidgets(what: String) {
-        val song = player.currentMediaItem?.toSong()
-        val playing = ::player.isInitialized && player.isPlaying
-        MediumAppWidget.getInstance().notifyChange(applicationContext, what, song, playing)
-        BigAppWidget.getInstance().notifyChange(applicationContext, what, song, playing)
+        if (!::player.isInitialized) return
+        val item = player.currentMediaItem
+        val song = item?.let {
+            val metadata = it.mediaMetadata
+            WidgetSong(metadata.title?.toString().orEmpty(), metadata.artist?.toString().orEmpty(), metadata.artworkUri,
+                    player.duration.takeIf { d -> d > 0 } ?: metadata.durationMs ?: 0)
+        }
+        WidgetData.update(this, song, player.isPlaying, player.currentPosition.coerceAtLeast(0))
+        if (player.isPlaying) startWidgetProgress() else widgetProgress?.cancel()
+    }
+
+    private var widgetProgress: Job? = null
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+
+    /** Moves the widget's progress every [WIDGET_PROGRESS_MS] while playing, skipped while the screen is off. */
+    private fun startWidgetProgress() {
+        if (widgetProgress?.isActive == true) return
+        widgetProgress = scope.launch {
+            while (isActive && player.isPlaying) {
+                delay(WIDGET_PROGRESS_MS)
+                if (power.isInteractive) updateWidgets(PlaybackEvents.PLAYBACK_STATE_CHANGED)
+            }
+        }
     }
 
     private inner class LibraryCallback : MediaLibrarySession.Callback {
@@ -318,6 +361,12 @@ class PlaybackService : MediaLibraryService() {
     }
 
     companion object {
+        /** The running service, for the widget's buttons (they act on it directly; see [widgetTransport]). */
+        @Volatile var running: PlaybackService? = null
+            private set
+
+        /** How often the widget's progress moves while playing (each move redraws the widget). */
+        private const val WIDGET_PROGRESS_MS = 2_000L
         private const val TAG = "PlaybackService"
     }
 }
