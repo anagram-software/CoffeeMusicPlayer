@@ -108,6 +108,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.materialkolor.hct.Hct
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.scaleIn
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -277,6 +285,39 @@ private fun ArtworkBackdrop(artwork: Any?, tv: Boolean) {
     }
 }
 
+/**
+ * The full player's artwork shadow (also on the story image): a soft, near-black shadow with a hint
+ * of the player's accent hue (the artwork's own colour) around the artwork's rounded square, a little lower than it, which
+ * shows on light and dark backdrops alike (Material's elevation shadows, lit from above, all but
+ * vanish on the player's dark surfaces). Below API 28, where a blur can't be drawn with hardware
+ * acceleration, an elevation shadow in that shade instead.
+ */
+@Composable
+internal fun Modifier.artworkShadow(): Modifier {
+    val shape = MaterialTheme.shapes.large
+    // Near black with a hint of the accent's hue (tone 6, chroma capped low, so no artwork makes it
+    // garish); the same in light and dark themes, and following the accent between songs.
+    val primary = MaterialTheme.colorScheme.primary
+    val accent = remember(primary) {
+        val hct = Hct.fromInt(primary.toArgb())
+        Color(Hct.from(hct.hue, minOf(hct.chroma, 12.0), 6.0).toInt())
+    }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+        return shadow(24.dp, shape, ambientColor = accent, spotColor = accent)
+    }
+    val corner = (shape as? CornerBasedShape)
+    return drawBehind {
+        val radius = corner?.topStart?.toPx(size, this) ?: 0f
+        val blur = 28.dp.toPx()
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = accent.copy(alpha = 0.9f).toArgb()
+            maskFilter = android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        val dy = 10.dp.toPx()
+        drawContext.canvas.nativeCanvas.drawRoundRect(0f, dy, size.width, size.height + dy, radius, radius, paint)
+    }
+}
+
 /** Saturates the light-theme backdrop (dark artwork would otherwise turn grey under the light scrim). */
 private val LightBackdropFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.8f) })
 
@@ -287,9 +328,14 @@ private fun backdropRequest(context: Context, model: Any?) = ImageRequest.Builde
 
 @Composable
 private fun ArtOrLyrics(artwork: Any?, showLyrics: Boolean, modifier: Modifier) {
-    AnimatedContent(showLyrics, modifier = modifier, label = "artwork") { lyrics ->
+    // The default transition, without clipping to the bounds (which would cut off the artwork's shadow).
+    AnimatedContent(showLyrics, modifier = modifier, label = "artwork", transitionSpec = {
+        (fadeIn(tween(220, delayMillis = 90)) + scaleIn(tween(220, delayMillis = 90), initialScale = 0.92f))
+                .togetherWith(fadeOut(tween(90))).using(SizeTransform(clip = false))
+    }) { lyrics ->
         if (lyrics) LyricsPanel(Modifier.fillMaxSize())
-        else Crossfade(artwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "song artwork") { model ->
+        // A soft shadow under the artwork lifts it off the backdrop (it stays put while the artwork cross-fades).
+        else Crossfade(artwork, Modifier.fillMaxSize().artworkShadow(), animationSpec = SongChangeFade.spec(), label = "song artwork") { model ->
             ArtworkImage(model, Icons.Default.MusicNote, Modifier.fillMaxSize(), MaterialTheme.shapes.large)
         }
     }

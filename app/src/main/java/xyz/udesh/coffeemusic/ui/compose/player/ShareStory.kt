@@ -236,7 +236,7 @@ private fun StoryCard(song: Song, position: Long, duration: Long, isPlaying: Boo
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             CoffeeLogo()
             Spacer(Modifier.weight(1f))
-            Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.secondaryContainer),
+            Box(Modifier.fillMaxWidth().aspectRatio(1f).artworkShadow().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.secondaryContainer),
                     contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(96.dp))
