@@ -354,11 +354,9 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
         Column {
             Text(song.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // TV: artist and album open their pages (offset so the text lines up with the title).
+            // Artist and album open their pages (offset so the text lines up with the title).
             val actions = LocalAppActions.current
-            if (!tv) Text("${song.artistName} • ${song.albumName}", style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            else Row(Modifier.offset(x = (-6).dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.offset(x = (-6).dp), verticalAlignment = Alignment.CenterVertically) {
                 SongLink(song.artistName, Modifier.weight(1f, fill = false),
                         onClick = { actions.openArtist(song) }.takeIf { !song.isRemote || song.artistRemoteId != null })
                 Text("•", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
