@@ -8,5 +8,5 @@
             <gradient android:angle="270" android:startColor="#7A2A2A" android:endColor="#2A1414" />
         </shape>
     </item>
-    <item android:width="56dp" android:height="56dp" android:gravity="center" android:drawable="@drawable/ic_music_play" />
+    <item android:width="56dp" android:height="56dp" android:gravity="center" android:drawable="@drawable/preview_now_playing_icon" />
 </layer-list>
