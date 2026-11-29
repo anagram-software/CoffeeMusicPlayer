@@ -41,6 +41,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import xyz.udesh.coffeemusic.ui.compose.components.rememberNoTouchscreen
+import xyz.udesh.coffeemusic.ui.compose.components.listScrollerPadding
+import xyz.udesh.coffeemusic.ui.compose.components.gridScrollerPadding
+import xyz.udesh.coffeemusic.ui.compose.components.serverAlbumScrollLabel
+import xyz.udesh.coffeemusic.ui.compose.components.showFastScroller
+import xyz.udesh.coffeemusic.ui.compose.components.FastScroller
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -262,13 +268,19 @@ private fun ServerSongsTab(viewModel: ServerLibraryViewModel) {
         state.isInitialLoad -> Loading()
         state.items.isEmpty() && state.error != null -> ServerError(state.error, viewModel.songs::reset)
         state.items.isEmpty() -> EmptyState("No songs on the server")
-        else -> LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = PageBottomPadding)) {
-            item { ShuffleRow(0, subtitle = "A random mix from the server") { scope.launch { actions.play(viewModel.randomSongs()) } } }
-            items(state.items, key = { it.id }) { song ->
-                SongRow(song, onClick = { actions.play(state.items, state.items.indexOf(song)) }, onMore = { actions.songOptions(song) },
-                        isCurrent = song.id == currentId)
+        else -> Box(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = PageBottomPadding)) {
+                item { ShuffleRow(0, subtitle = "A random mix from the server") { scope.launch { actions.play(viewModel.randomSongs()) } } }
+                items(state.items, key = { it.id }) { song ->
+                    SongRow(song, onClick = { actions.play(state.items, state.items.indexOf(song)) }, onMore = { actions.songOptions(song) },
+                            isCurrent = song.id == currentId)
+                }
+                pagerFooter(state, viewModel.songs::loadMore)
             }
-            pagerFooter(state, viewModel.songs::loadMore)
+            // The server's own order (no labels to show): just the marker, through the songs loaded so far.
+            if (showFastScroller(state.items.size) && !rememberNoTouchscreen()) {
+                FastScroller(listState, { null }, Modifier.align(Alignment.TopEnd).listScrollerPadding())
+            }
         }
     }
 }
@@ -294,17 +306,29 @@ private fun ServerAlbumsTab(viewModel: ServerLibraryViewModel) {
         state.isInitialLoad -> Loading()
         state.items.isEmpty() && state.error != null -> ServerError(state.error, viewModel.albums::reset)
         state.items.isEmpty() -> EmptyState("No albums on the server")
-        else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state = gridState, contentPadding = GridPadding,
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(state.items, key = { it.id }) { album -> ServerAlbumCard(album) }
-            if (state.loading) item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
+        else -> Box(Modifier.fillMaxSize()) {
+            val sort by viewModel.albumSort.collectAsStateWithLifecycle()
+            ServerAlbumGrid(state, gridState, viewModel)
+            if (showFastScroller(state.items.size) && !rememberNoTouchscreen()) {
+                FastScroller(gridState, { i -> state.items.getOrNull(i)?.let { serverAlbumScrollLabel(it, sort) } },
+                        Modifier.align(Alignment.TopEnd).gridScrollerPadding())
             }
-            state.error?.let { error ->
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    ListItem(
-                            trailingContent = { androidx.compose.material3.TextButton(onClick = viewModel.albums::loadMore) { Text("Retry") } }) { Text(error) }
-                }
+        }
+    }
+}
+
+@Composable
+private fun ServerAlbumGrid(state: PagedState<Album>, gridState: LazyGridState, viewModel: ServerLibraryViewModel) {
+    LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state = gridState, contentPadding = GridPadding,
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(state.items, key = { it.id }) { album -> ServerAlbumCard(album) }
+        if (state.loading) item(span = { GridItemSpan(maxLineSpan) }) {
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
+        }
+        state.error?.let { error ->
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                ListItem(
+                        trailingContent = { androidx.compose.material3.TextButton(onClick = viewModel.albums::loadMore) { Text("Retry") } }) { Text(error) }
             }
         }
     }
@@ -327,13 +351,7 @@ private fun ServerArtistsTab(viewModel: ServerLibraryViewModel) {
         state.error != null -> ServerError(state.error, { viewModel.loadArtists() })
         artists == null -> Loading()
         artists.isEmpty() -> EmptyState("No artists on the server")
-        else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = GridPadding,
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(artists, key = { it.id }) { artist ->
-                ArtistCard(artist, onClick = { actions.openArtist(artist) }, onLongClick = { actions.artistOptions(artist) },
-                        onPlay = { actions.playArtist(artist) })
-            }
-        }
+        else -> ArtistGrid(artists)
     }
 }
 

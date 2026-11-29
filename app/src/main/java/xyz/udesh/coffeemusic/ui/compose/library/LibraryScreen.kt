@@ -76,6 +76,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.lazy.rememberLazyListState
+import xyz.udesh.coffeemusic.ui.compose.components.listScrollerPadding
+import xyz.udesh.coffeemusic.ui.compose.components.gridScrollerPadding
+import xyz.udesh.coffeemusic.ui.compose.components.albumScrollLabel
+import xyz.udesh.coffeemusic.ui.compose.components.songScrollLabel
+import xyz.udesh.coffeemusic.ui.compose.components.letterOf
+import xyz.udesh.coffeemusic.ui.compose.components.showFastScroller
+import xyz.udesh.coffeemusic.ui.compose.components.FastScroller
+import xyz.udesh.coffeemusic.ui.compose.components.rememberNoTouchscreen
+import xyz.udesh.coffeemusic.model.Artist
+import xyz.udesh.coffeemusic.utils.SortManager
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -280,16 +292,25 @@ internal fun ServerArtistSortMenu() {
 private fun Loading() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
 
 @Composable
-fun SongList(songs: List<Song>, modifier: Modifier = Modifier, header: (@Composable () -> Unit)? = null, showShuffle: Boolean = true) {
+fun SongList(songs: List<Song>, modifier: Modifier = Modifier, header: (@Composable () -> Unit)? = null, showShuffle: Boolean = true,
+             scrollLabel: ((Song) -> String?)? = null) {
     val actions = LocalAppActions.current
     val currentId = rememberCurrentSongId()
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = PageBottomPadding)) {
-        header?.let { item { it() } }
-        if (showShuffle && songs.size > 1) item { ShuffleRow(songs.size) { actions.shuffle(songs) } }
-        items(songs, key = { it.id }) { song ->
-            SongRow(song, onClick = { actions.play(songs, songs.indexOf(song)) }, onMore = { actions.songOptions(song) },
-                    isCurrent = song.id == currentId)
+    val listState = rememberLazyListState()
+    // With [scrollLabel], long lists get a fast scroller (touchscreens only).
+    val scroller = scrollLabel != null && showFastScroller(songs.size) && !rememberNoTouchscreen()
+    val before = (if (header != null) 1 else 0) + (if (showShuffle && songs.size > 1) 1 else 0)
+    Box(modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = PageBottomPadding)) {
+            header?.let { item { it() } }
+            if (showShuffle && songs.size > 1) item { ShuffleRow(songs.size) { actions.shuffle(songs) } }
+            items(songs, key = { it.id }) { song ->
+                SongRow(song, onClick = { actions.play(songs, songs.indexOf(song)) }, onMore = { actions.songOptions(song) },
+                        isCurrent = song.id == currentId)
+            }
         }
+        if (scroller) FastScroller(listState, { i -> songs.getOrNull(i - before)?.let { scrollLabel(it) } },
+                Modifier.align(Alignment.TopEnd).listScrollerPadding())
     }
 }
 
@@ -299,7 +320,10 @@ private fun SongsTab(viewModel: LibraryViewModel) {
     when {
         songs == null -> Loading()
         songs!!.isEmpty() -> EmptyState("No songs found")
-        else -> SongList(songs!!)
+        else -> {
+            val sort by SortSettings.songs.state.collectAsStateWithLifecycle()
+            SongList(songs!!, scrollLabel = { songScrollLabel(it, sort.order) })
+        }
     }
 }
 
@@ -310,12 +334,22 @@ private fun AlbumsTab(viewModel: LibraryViewModel) {
     when {
         albums == null -> Loading()
         albums!!.isEmpty() -> EmptyState("No albums found")
-        else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = GridPadding,
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-            items(albums!!, key = { it.id }) { album ->
-                AlbumCard(album, onClick = { actions.openAlbum(album) }, onLongClick = { actions.albumOptions(album) },
-                        onPlay = { actions.playAlbum(album) })
+        else -> {
+            val list = albums!!
+            val sort by SortSettings.albums.state.collectAsStateWithLifecycle()
+            val gridState = rememberLazyGridState()
+            val scroller = showFastScroller(list.size) && !rememberNoTouchscreen()
+            Box(Modifier.fillMaxSize()) {
+                LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state = gridState, contentPadding = GridPadding,
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                    items(list, key = { it.id }) { album ->
+                        AlbumCard(album, onClick = { actions.openAlbum(album) }, onLongClick = { actions.albumOptions(album) },
+                                onPlay = { actions.playAlbum(album) })
+                    }
+                }
+                if (scroller) FastScroller(gridState, { i -> list.getOrNull(i)?.let { albumScrollLabel(it, sort.order) } },
+                        Modifier.align(Alignment.TopEnd).gridScrollerPadding())
             }
         }
     }
@@ -328,14 +362,32 @@ private fun ArtistsTab(viewModel: LibraryViewModel) {
     when {
         artists == null -> Loading()
         artists!!.isEmpty() -> EmptyState("No artists found")
-        else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = GridPadding,
+        else -> ArtistGrid(artists!!)
+    }
+}
+
+/**
+ * Artist cards in a grid, with a [FastScroller] for long lists (its bubble shows the letter when sorted
+ * by name; touchscreens only). Shared by the device and server libraries.
+ */
+@Composable
+internal fun ArtistGrid(artists: List<Artist>) {
+    val actions = LocalAppActions.current
+    val sort by SortSettings.artists.state.collectAsStateWithLifecycle()
+    val scroller = showFastScroller(artists.size) && !rememberNoTouchscreen()
+    val byName = sort.order == SortManager.ArtistSort.NAME
+    val gridState = rememberLazyGridState()
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state = gridState, contentPadding = GridPadding,
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-            items(artists!!, key = { it.id }) { artist ->
+            items(artists, key = { it.id }) { artist ->
                 ArtistCard(artist, onClick = { actions.openArtist(artist) }, onLongClick = { actions.artistOptions(artist) },
                         onPlay = { actions.playArtist(artist) })
             }
         }
+        if (scroller) FastScroller(gridState, { i -> if (byName) artists.getOrNull(i)?.let { letterOf(it.name) } else null },
+                Modifier.align(Alignment.TopEnd).gridScrollerPadding())
     }
 }
 
