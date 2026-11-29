@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.PlaylistRemove
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -547,11 +548,13 @@ private fun TrackQuality(label: String?, modifier: Modifier = Modifier) {
 private fun QueueList(state: PlayerUiState, artworkBackground: Boolean, modifier: Modifier) {
     val player: PlayerConnection = koinInject()
     val actions = LocalAppActions.current
-    // Local copy so drags are smooth; moves are sent to the player as they happen.
-    val items = remember { mutableStateListOf<Pair<Int, Song>>() }
+    // Local copy so drags are smooth; moves are sent to the player as they happen. Rows are keyed by song
+    // (and which copy of it), not by position: after a removal the next song would otherwise take over the
+    // removed row's key, and with it the row's dismissed swipe state.
+    val items = remember { mutableStateListOf<Pair<String, Song>>() }
     LaunchedEffect(state.queue) {
         items.clear()
-        items.addAll(state.queue.mapIndexed { i, s -> i to s })
+        items.addAll(queueKeys(state.queue).zip(state.queue))
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.index.coerceAtLeast(0))
     val noTouch = rememberNoTouchscreen()
@@ -576,14 +579,22 @@ private fun QueueList(state: PlayerUiState, artworkBackground: Boolean, modifier
                 val dismiss = rememberSwipeToDismissBoxState()
                 LaunchedEffect(dismiss.currentValue) {
                     if (dismiss.currentValue != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                        // Gone from the list at once, not when the player reports the new queue.
+                        items.removeAt(index)
                         if (state.queue.size > 1) player.removeFromQueue(index) else player.clearQueue()
                     }
                 }
                 // Drawn only while swiping, in the row's shape, so it doesn't show through the rounded corners.
                 val rowShape = ListItemDefaults.shapes().shape
                 SwipeToDismissBox(dismiss, backgroundContent = {
-                    if (dismiss.dismissDirection != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
-                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer, rowShape))
+                    val direction = dismiss.dismissDirection
+                    if (direction != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                        // The icon sits on the side the row is uncovering.
+                        val start = direction == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer, rowShape).padding(horizontal = 24.dp),
+                                contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd) {
+                            Icon(Icons.Default.PlaylistRemove, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                        }
                     }
                 }) {
                     ListItem(
@@ -619,6 +630,15 @@ private fun QueueList(state: PlayerUiState, artworkBackground: Boolean, modifier
                 }
             }
         }
+    }
+}
+
+/** Stable list keys for [queue]: each song's ID, numbered when it's queued more than once. */
+internal fun queueKeys(queue: List<Song>): List<String> {
+    val seen = HashMap<Long, Int>()
+    return queue.map { song ->
+        val n = seen.merge(song.id, 1, Int::plus)!! - 1
+        "${song.id}#$n"
     }
 }
 
