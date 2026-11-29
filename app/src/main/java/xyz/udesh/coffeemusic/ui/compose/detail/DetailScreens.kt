@@ -133,6 +133,7 @@ import xyz.udesh.coffeemusic.ui.compose.components.withPageBottom
 import org.koin.compose.viewmodel.koinViewModel
 import xyz.udesh.coffeemusic.ui.compose.components.ArtworkImage
 import xyz.udesh.coffeemusic.ui.compose.components.DownloadButton
+import xyz.udesh.coffeemusic.data.download.DownloadRepository
 import xyz.udesh.coffeemusic.utils.CoverArt
 import xyz.udesh.coffeemusic.utils.PlaylistPlays
 import xyz.udesh.coffeemusic.utils.artworkData
@@ -725,7 +726,8 @@ private fun PlaylistDetailContent(viewModel: PlaylistDetailViewModel, artwork: A
             val sort by SortSettings.favoriteSongs.state.collectAsStateWithLifecycle()
             SortMenu(SortSettings.favoriteSongs.group(SongSortOptions, sort))
         }
-        if (remoteId != null || type == Playlist.DOWNLOADS || (type == Playlist.FAVORITES && actions.isServer)) DownloadButton(songs.orEmpty())
+        if (remoteId != null || type == Playlist.DOWNLOADS || (type == Playlist.FAVORITES && actions.isServer))
+            DownloadButton(songs.orEmpty(), title, DownloadRepository.autoDownloadKey(playlist).takeIf { actions.isServer })
         val anchor = rememberOptionsAnchor()
         IconButton(onClick = anchor.open { actions.playlistPageOptions(playlist, songs.orEmpty()) }, modifier = anchor.modifier) {
             Icon(Icons.Default.MoreVert, contentDescription = "More options")

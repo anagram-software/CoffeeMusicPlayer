@@ -2,6 +2,15 @@ package xyz.udesh.coffeemusic.ui.compose.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import xyz.udesh.coffeemusic.data.download.DownloadRepository
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -74,13 +83,58 @@ fun AppDialogHost(actions: AppActions) {
         is AppDialog.DeletePlaylist -> ConfirmDialog("Delete playlist", "Delete ${dialog.playlist.title}?", "Delete", dismiss) {
             actions.applyDelete(dialog.playlist, dialog.goBack)
         }
-        is AppDialog.RemoveDownloads -> ConfirmDialog("Remove downloads",
-                if (dialog.songs.size == 1) "Remove ${dialog.songs[0].title} from this device? You can still stream it."
-                else "Remove these ${dialog.songs.size} songs from this device? You can still stream them.",
-                "Remove", dismiss) {
-            actions.applyRemoveDownloads(dialog.songs)
+        is AppDialog.RemoveDownloads -> {
+            // Counts the songs that are actually on the device (or downloading), not the whole album or playlist.
+            val downloads: DownloadRepository = koinInject()
+            val saved = remember(dialog) { dialog.songs.filter { it.remoteId in downloads.downloads.value }.distinctBy { it.remoteId } }
+            ConfirmDialog("Remove downloads",
+                    if (saved.size == 1) "Remove ${saved[0].title} from this device? You can still stream it."
+                    else "Remove these ${saved.size} songs from this device? You can still stream them.",
+                    "Remove", dismiss) {
+                actions.applyRemoveDownloads(saved)
+            }
         }
+        is AppDialog.DownloadPlaylist -> DownloadPlaylistDialog(dialog, actions, dismiss)
+        is AppDialog.ManageAutoDownload -> AlertDialog(
+                onDismissRequest = dismiss,
+                title = { Text(if (dialog.auto) "Auto-download" else "Downloaded") },
+                text = {
+                    Text(if (dialog.auto) "Songs added to ${dialog.title} download automatically."
+                    else "${dialog.title} is on this device. Songs added to it later aren't downloaded.")
+                },
+                confirmButton = {
+                    Column(horizontalAlignment = Alignment.End) {
+                        TextButton(onClick = { actions.setAutoDownload(dialog.autoKey, !dialog.auto); dismiss() }) {
+                            Text(if (dialog.auto) "Stop auto-download" else "Auto-download new songs")
+                        }
+                        TextButton(onClick = { actions.removeAutoDownloads(dialog.songs, dialog.autoKey); dismiss() }) { Text("Remove downloads") }
+                        TextButton(onClick = dismiss) { Text("Cancel") }
+                    }
+                })
     }
+}
+
+/** Download a playlist, optionally keeping it downloaded as songs are added. */
+@Composable
+private fun DownloadPlaylistDialog(dialog: AppDialog.DownloadPlaylist, actions: AppActions, dismiss: () -> Unit) {
+    var auto by remember { mutableStateOf(true) }
+    AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("Download ${dialog.title}") },
+            text = {
+                Column {
+                    Text("Save this playlist on this device to listen offline.")
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(MaterialTheme.shapes.small)
+                            .toggleable(auto, role = Role.Checkbox) { auto = it }
+                            .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = auto, onCheckedChange = null)
+                        Text("Also download songs added later", Modifier.padding(start = 12.dp))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { actions.applyDownloadPlaylist(dialog, auto); dismiss() }) { Text("Download") } },
+            dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }
 
 @Composable

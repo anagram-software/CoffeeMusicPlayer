@@ -74,6 +74,13 @@ sealed interface AppDialog {
     data class DeletePlaylist(val playlist: Playlist, val goBack: Boolean) : AppDialog
     /** Confirms removing the downloaded (or downloading) copies of [songs]. */
     data class RemoveDownloads(val songs: List<Song>) : AppDialog
+    /** Downloads a playlist's [songs], offering to download songs added to it later too ([autoKey]). */
+    data class DownloadPlaylist(val title: String, val songs: List<Song>, val autoKey: String) : AppDialog
+    /**
+     * A downloaded playlist's options: turn auto-download on or off ([auto]: it's on), or remove its
+     * downloads (which also turns it off).
+     */
+    data class ManageAutoDownload(val title: String, val songs: List<Song>, val autoKey: String, val auto: Boolean) : AppDialog
 }
 
 /**
@@ -118,8 +125,39 @@ class AppActions(
     fun download(songs: List<Song>) {
         val server = songs.filter { it.isRemote }
         if (server.isEmpty()) return
-        downloads.download(server)
-        message(if (server.size == 1) "Downloading ${server[0].title}" else "Downloading ${server.size} songs")
+        // Counts only the songs that weren't downloaded (or downloading) already.
+        val started = downloads.download(server)
+        message(when (started) {
+            0 -> if (server.size == 1) "Already downloaded" else "All songs are already downloaded"
+            1 -> if (server.size == 1) "Downloading ${server[0].title}" else "Downloading 1 song"
+            else -> "Downloading $started songs"
+        })
+    }
+
+    /** A playlist's download button: asks whether to download its future songs too ([autoKey], when it can). */
+    fun downloadPlaylist(title: String, songs: List<Song>, autoKey: String?) {
+        if (autoKey == null) download(songs) else dialog = AppDialog.DownloadPlaylist(title, songs, autoKey)
+    }
+
+    fun applyDownloadPlaylist(dialog: AppDialog.DownloadPlaylist, auto: Boolean) {
+        download(dialog.songs)
+        if (auto) downloads.setAutoDownload(dialog.autoKey, true)
+    }
+
+    fun manageAutoDownload(title: String, songs: List<Song>, autoKey: String, auto: Boolean) {
+        dialog = AppDialog.ManageAutoDownload(title, songs, autoKey, auto)
+    }
+
+    fun setAutoDownload(autoKey: String, enabled: Boolean) {
+        downloads.setAutoDownload(autoKey, enabled)
+        message(if (enabled) "New songs will download automatically" else "Stopped auto-downloading")
+    }
+
+    /** Removes the playlist's downloads and stops auto-downloading it (which would download them again). */
+    fun removeAutoDownloads(songs: List<Song>, autoKey: String) {
+        downloads.setAutoDownload(autoKey, false)
+        downloads.remove(songs)
+        message("Removed downloads")
     }
 
     /** Asks first when finished downloads would be deleted; stopping unfinished ones needs no confirmation. */
