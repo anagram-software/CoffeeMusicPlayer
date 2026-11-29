@@ -66,7 +66,7 @@ fun AppDialogHost(actions: AppActions) {
         is AppDialog.AddToPlaylist -> AddToPlaylistDialog(dialog, actions, dismiss)
         is AppDialog.NewPlaylist -> TextInputDialog("New playlist", "Name",
                 confirm = "Create", onDismiss = dismiss) {
-            actions.createPlaylist(it, dialog.songs, dialog.onServer)
+            actions.createPlaylist(it, dialog.songs, dialog.onServer, dialog.onAdded)
         }
         is AppDialog.RenamePlaylist -> TextInputDialog("Rename playlist", "Name", dialog.playlist.title, "Rename", dismiss) {
             actions.applyRename(dialog.playlist, it)
@@ -101,13 +101,13 @@ private fun AddToPlaylistDialog(dialog: AppDialog.AddToPlaylist, actions: AppAct
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     item {
                         ListItem(
-                                onClick = { dismiss(); actions.newPlaylist(dialog.songs) },
+                                onClick = { dismiss(); actions.newPlaylist(dialog.songs, dialog.onAdded) },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 leadingContent = { Icon(Icons.Default.Add, contentDescription = null) }) { Text("New playlist") }
                     }
                     items(playlists.orEmpty(), key = { it.id }) { playlist ->
                         ListItem(
-                                onClick = { dismiss(); actions.addSongsToPlaylist(playlist, dialog.songs) },
+                                onClick = { dismiss(); actions.addSongsToPlaylist(playlist, dialog.songs, dialog.onAdded) },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 leadingContent = {
                                     PlaylistArtwork(playlist, Modifier.size(40.dp)) { m ->

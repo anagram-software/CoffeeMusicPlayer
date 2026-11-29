@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import xyz.udesh.coffeemusic.data.subsonic.isExternal
 import kotlinx.coroutines.sync.withLock
 
 /** How a category's items are shown. */
@@ -42,6 +45,9 @@ enum class RecCategory(
     RELATED_RELEASES("New from artists you might like", RecKind.RELEASE, "/releases/new", listOf("scope" to "related"),
             "No new releases from recommended artists lately", showDate = true),
 }
+
+/** Songs added from Discover: to the library (MBIDs) and to playlists (MBID -> playlist names). */
+data class RecAdditions(val library: Set<String> = emptySet(), val playlists: Map<String, List<String>> = emptyMap())
 
 /** True if [item] is, or is credited to, one of [mbids] (dismissing an artist hides its albums and songs). */
 fun hiddenBy(item: RecItem, mbids: Set<String>): Boolean =
@@ -153,6 +159,33 @@ class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
         }
     }
 
+    // ---- Songs added from Discover (remembered in the prefs; the service doesn't know about playlists) ----
+
+    private val _additions = MutableStateFlow(loadAdditions())
+    /** What the user added from Discover, so the rows can show it. */
+    val additions: StateFlow<RecAdditions> = _additions.asStateFlow()
+
+    private fun loadAdditions() = RecAdditions(
+            prefs.getStringSet(KEY_ADDED_LIBRARY, null).orEmpty().toSet(),
+            prefs.getStringSet(KEY_ADDED_PLAYLISTS, null).orEmpty()
+                    .mapNotNull { entry -> entry.split(SEPARATOR, limit = 2).takeIf { it.size == 2 } }
+                    .groupBy({ it[0] }, { it[1] }))
+
+    fun markAddedToLibrary(item: RecItem) {
+        _additions.update { it.copy(library = it.library + item.mbid) }
+        prefs.edit { putStringSet(KEY_ADDED_LIBRARY, _additions.value.library) }
+    }
+
+    fun markAddedToPlaylist(item: RecItem, playlist: String) {
+        _additions.update { old ->
+            val names = old.playlists[item.mbid].orEmpty()
+            if (playlist in names) old else old.copy(playlists = old.playlists + (item.mbid to names + playlist))
+        }
+        prefs.edit {
+            putStringSet(KEY_ADDED_PLAYLISTS, _additions.value.playlists.flatMap { (mbid, names) -> names.map { "$mbid$SEPARATOR$it" } }.toSet())
+        }
+    }
+
     // ---- Lists ----
 
     suspend fun page(category: RecCategory, offset: Int, limit: Int): RecPage {
@@ -181,6 +214,21 @@ class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
         val artist = item.artists.firstOrNull().orEmpty()
         val query = listOf(artist, searchTitle(item.name)).filter { it.isNotEmpty() }.joinToString(" ")
         pickSong(artist, item.name, subsonic.search(query, songCount = 20, albumCount = 0, artistCount = 0).songs)
+    }.also { song -> _songsInLibrary.update { it + (item.mbid to (song != null && !song.isExternal)) } }
+
+    private val _songsInLibrary = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    /**
+     * Recommended songs found on the server this session: MBID -> whether the match is a library song
+     * (not the provider's). The service syncs only artists and albums, so songs never carry a subsonicId.
+     */
+    val songsInLibrary: StateFlow<Map<String, Boolean>> = _songsInLibrary.asStateFlow()
+
+    private val songCheck = Semaphore(2)
+
+    /** Looks a shown song up on the server (through [resolveSong], so playing it later is instant), a couple at a time. */
+    suspend fun checkSongInLibrary(item: RecItem) {
+        if (item.subsonicId != null || item.mbid in _songsInLibrary.value) return
+        songCheck.withPermit { runCatching { resolveSong(item) } }
     }
 
     /** Each search through Octo-Fiesta also queries the provider, so lookups are remembered (for the session). */
@@ -196,6 +244,9 @@ class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
         private const val KEY_URL = "url"
         private const val KEY_KEY = "key"
         private const val KEY_HIDDEN = "discover_hidden"
+        private const val KEY_ADDED_LIBRARY = "added_library"
+        private const val KEY_ADDED_PLAYLISTS = "added_playlists"
+        private const val SEPARATOR = "\t"
         const val DEFAULT_URL = "https://mrecs.udesh.xyz"
         private const val ACTION_LIKE = "like"
         private const val ACTION_DISMISS = "dismiss"

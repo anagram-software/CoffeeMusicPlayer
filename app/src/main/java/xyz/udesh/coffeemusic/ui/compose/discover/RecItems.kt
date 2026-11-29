@@ -19,6 +19,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.LibraryAdd
+import androidx.compose.material.icons.filled.LibraryAddCheck
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.flow.StateFlow
+import xyz.udesh.coffeemusic.data.recs.RecAdditions
 import xyz.udesh.coffeemusic.data.subsonic.isExternal
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.MoreVert
@@ -39,6 +44,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -121,16 +127,27 @@ class RecActions(
         recs.resolveSong(item)?.let { app.play(listOf(it)) } ?: notFound(item)
     }
 
+    /** Songs added from Discover to the library or a playlist, shown on their rows. */
+    val additions: StateFlow<RecAdditions> get() = recs.additions
+
+    /** Shown songs found on the server: MBID -> in the library. */
+    val songsInLibrary: StateFlow<Map<String, Boolean>> get() = recs.songsInLibrary
+
+    suspend fun checkSongInLibrary(item: RecItem) = recs.checkSongInLibrary(item)
+
     /** Opens the add-to-playlist dialog for the song as found on the server (library or provider). */
     fun addSongToPlaylist(item: RecItem) = run(item) {
-        recs.resolveSong(item)?.let { app.addToPlaylist(listOf(it)) } ?: notFound(item)
+        recs.resolveSong(item)?.let { song -> app.addToPlaylist(listOf(song)) { recs.markAddedToPlaylist(item, it) } } ?: notFound(item)
     }
 
     /** Has the server (Octo-Fiesta) download a provider song into the library. */
     fun addSongToLibrary(item: RecItem) = run(item) {
         val song = recs.resolveSong(item) ?: return@run notFound(item)
-        if (!song.isExternal) return@run app.message("“${song.title}” is already in your library")
+        if (!song.isExternal) {
+            return@run app.message("“${song.title}” is already in your library")
+        }
         subsonic.addSongsToLibrary(listOf(song))
+        recs.markAddedToLibrary(item)
         app.message("Adding “${song.title}” to your library. It'll appear once the server has downloaded it.")
     }
 
@@ -170,8 +187,8 @@ class RecActions(
     fun options(item: RecItem, liked: Boolean) = app.customOptions(listOfNotNull(
             if (item.kind != "recording") null else listOfNotNull(
                     OptionsExtra(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist") { addSongToPlaylist(item) },
-                    // Not for songs the service already knows are in the library.
-                    if (item.subsonicId != null) null
+                    // Not for songs the service already knows are in the library, or that were added.
+                    if (item.subsonicId != null || item.mbid in recs.additions.value.library || recs.songsInLibrary.value[item.mbid] == true) null
                     else OptionsExtra(Icons.Default.LibraryAdd, "Add to library") { addSongToLibrary(item) }),
             listOf(
                     if (liked) OptionsExtra(Icons.Filled.ThumbUp, "Remove like") { toggleLike(item) }
@@ -280,12 +297,14 @@ fun RecSongRow(item: RecItem, actions: RecActions, liked: Boolean, showDate: Boo
             },
             supporting = details.ifEmpty { null },
             reason = reason.ifEmpty { null },
+            status = { RecSongStatusIcons(item, actions) },
             trailingText = item.lengthMs?.takeIf { it > 0 }?.let(::formatDuration))
 }
 
 @Composable
 private fun RecRow(item: RecItem, actions: RecActions, liked: Boolean, onClick: () -> Unit, leading: @Composable () -> Unit,
-                   supporting: String?, reason: String? = null, trailingText: String? = null) {
+                   supporting: String?, reason: String? = null, status: (@Composable () -> Unit)? = null,
+                   trailingText: String? = null) {
     val rowAnchor = rememberOptionsAnchor()
     val buttonAnchor = rememberOptionsAnchor()
     val menu = { actions.options(item, liked) }
@@ -293,12 +312,18 @@ private fun RecRow(item: RecItem, actions: RecActions, liked: Boolean, onClick: 
             onClick = onClick,
             onLongClick = rowAnchor.openAtTouch(menu),
             modifier = rowAnchor.modifier,
+            // Three-line rows would otherwise put the artwork and trailing content at the top.
+            verticalAlignment = Alignment.CenterVertically,
             leadingContent = leading,
-            supportingContent = if (supporting == null && reason == null) null else {
+            supportingContent = if (supporting == null && reason == null && status == null) null else {
                 {
                     Column {
                         supporting?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        reason?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
+                        // [status]: icons leading the reason line (before the release date).
+                        if (reason != null || status != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                            status?.invoke()
+                            reason?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
+                        }
                     }
                 }
             },
@@ -312,6 +337,37 @@ private fun RecRow(item: RecItem, actions: RecActions, liked: Boolean, onClick: 
             }) {
         Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/**
+ * Icons for where a recommended song already is, leading its reason line: in the library (found there
+ * on the server, the service says so, or added from Discover: a provider song takes a while to download)
+ * and in a playlist it was added to from Discover. Nothing otherwise.
+ */
+@Composable
+private fun RecSongStatusIcons(item: RecItem, actions: RecActions) {
+    val additions by actions.additions.collectAsStateWithLifecycle()
+    val inLibrary by actions.songsInLibrary.collectAsStateWithLifecycle()
+    LaunchedEffect(item.mbid) { actions.checkSongInLibrary(item) }
+    val library = when {
+        item.subsonicId != null || inLibrary[item.mbid] == true -> "In your library"
+        item.mbid in additions.library -> "Added to library"
+        else -> null
+    }
+    val playlists = additions.playlists[item.mbid].orEmpty()
+    val playlist = when (playlists.size) {
+        0 -> null
+        1 -> "In ${playlists[0]}"
+        else -> "In ${playlists.size} playlists"
+    }
+    library?.let { StatusIcon(Icons.Default.LibraryAddCheck, it) }
+    playlist?.let { StatusIcon(Icons.AutoMirrored.Filled.PlaylistAddCheck, it) }
+}
+
+@Composable
+private fun StatusIcon(icon: ImageVector, description: String) {
+    Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(end = 4.dp).size(14.dp))
 }
 
 /** The Discover page's prompt until Coffee Recs is set up; [onHidePage] turns the page off for those who don't use it. */

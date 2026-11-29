@@ -65,9 +65,11 @@ data class OptionsMenu(val target: OptionsTarget, val anchor: Rect)
 
 /** A dialog shown by the app scaffold. */
 sealed interface AppDialog {
-    data class AddToPlaylist(val songs: List<Song>, val excludePlaylistId: Long? = null) : AppDialog
+    /** [onAdded] gets the playlist's name once the songs are in it (also through New playlist). */
+    data class AddToPlaylist(val songs: List<Song>, val excludePlaylistId: Long? = null,
+                             val onAdded: ((String) -> Unit)? = null) : AppDialog
     /** [onServer]: create it on the music server (the songs must be server songs). */
-    data class NewPlaylist(val songs: List<Song>, val onServer: Boolean) : AppDialog
+    data class NewPlaylist(val songs: List<Song>, val onServer: Boolean, val onAdded: ((String) -> Unit)? = null) : AppDialog
     data class RenamePlaylist(val playlist: Playlist) : AppDialog
     data class DeletePlaylist(val playlist: Playlist, val goBack: Boolean) : AppDialog
     /** Confirms removing the downloaded (or downloading) copies of [songs]. */
@@ -205,8 +207,12 @@ class AppActions(
         menu = OptionsMenu(OptionsTarget.ForCollection(playlist.title, songs, playlist.takeIf { it.type == Playlist.USER },
                 fromPlaylistPage = true), menuAnchor)
     }
-    fun addToPlaylist(songs: List<Song>, excludePlaylistId: Long? = null) { if (songs.isNotEmpty()) dialog = AppDialog.AddToPlaylist(songs, excludePlaylistId) }
-    fun newPlaylist(songs: List<Song> = emptyList()) { dialog = AppDialog.NewPlaylist(songs, onServer = isServer) }
+    fun addToPlaylist(songs: List<Song>, excludePlaylistId: Long? = null, onAdded: ((String) -> Unit)? = null) {
+        if (songs.isNotEmpty()) dialog = AppDialog.AddToPlaylist(songs, excludePlaylistId, onAdded)
+    }
+    fun newPlaylist(songs: List<Song> = emptyList(), onAdded: ((String) -> Unit)? = null) {
+        dialog = AppDialog.NewPlaylist(songs, onServer = isServer, onAdded = onAdded)
+    }
     fun renamePlaylist(playlist: Playlist) { dialog = AppDialog.RenamePlaylist(playlist) }
     fun deletePlaylist(playlist: Playlist, goBack: Boolean = false) { dialog = AppDialog.DeletePlaylist(playlist, goBack) }
 
@@ -266,21 +272,23 @@ class AppActions(
 
     // Playlist edits. Device playlists hold device songs, server playlists hold server songs
     // (with one music source at a time, songs from the other kind only show up by accident).
-    fun createPlaylist(name: String, songs: List<Song>, onServer: Boolean = false) = launch {
+    fun createPlaylist(name: String, songs: List<Song>, onServer: Boolean = false, onAdded: ((String) -> Unit)? = null) = launch {
         val usable = songs.filter { it.isRemote == onServer }
         if (onServer) subsonic.createPlaylist(name, usable.mapNotNull { it.remoteId })
         else {
             val id = mediaRepository.addPlaylist(name)
             if (usable.isNotEmpty()) mediaRepository.addToPlaylist(id, usable)
         }
+        if (usable.isNotEmpty()) onAdded?.invoke(name)
         message(skippedNote(if (songs.isEmpty()) "Created $name" else "Added to $name", songs.size - usable.size))
     }
 
-    fun addSongsToPlaylist(playlist: Playlist, songs: List<Song>) = launch {
+    fun addSongsToPlaylist(playlist: Playlist, songs: List<Song>, onAdded: ((String) -> Unit)? = null) = launch {
         val remote = playlist.remoteId
         val usable = songs.filter { it.isRemote == (remote != null) }
         if (remote != null) subsonic.addToPlaylist(remote, usable.mapNotNull { it.remoteId })
         else mediaRepository.addToPlaylist(playlist.id, usable)
+        if (usable.isNotEmpty()) onAdded?.invoke(playlist.title)
         message(skippedNote("Added to ${playlist.title}", songs.size - usable.size))
     }
 
