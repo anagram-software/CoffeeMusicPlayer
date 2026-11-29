@@ -286,7 +286,7 @@ private fun ArtworkBackdrop(artwork: Any?, tv: Boolean) {
 }
 
 /**
- * The full player's artwork shadow (also on the story image): a soft, near-black shadow with a hint
+ * The full player's artwork shadow (also under the lyrics card, and on the story image): a soft, near-black shadow with a hint
  * of the player's accent hue (the artwork's own colour) around the artwork's rounded square, a little lower than it, which
  * shows on light and dark backdrops alike (Material's elevation shadows, lit from above, all but
  * vanish on the player's dark surfaces). Below API 28, where a blur can't be drawn with hardware
@@ -308,12 +308,12 @@ internal fun Modifier.artworkShadow(): Modifier {
     val corner = (shape as? CornerBasedShape)
     return drawBehind {
         val radius = corner?.topStart?.toPx(size, this) ?: 0f
-        val blur = 28.dp.toPx()
+        val blur = 24.dp.toPx()
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = accent.copy(alpha = 0.9f).toArgb()
+            color = accent.copy(alpha = 0.7f).toArgb()
             maskFilter = android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
         }
-        val dy = 10.dp.toPx()
+        val dy = 8.dp.toPx()
         drawContext.canvas.nativeCanvas.drawRoundRect(0f, dy, size.width, size.height + dy, radius, radius, paint)
     }
 }
@@ -333,7 +333,8 @@ private fun ArtOrLyrics(artwork: Any?, showLyrics: Boolean, modifier: Modifier) 
         (fadeIn(tween(220, delayMillis = 90)) + scaleIn(tween(220, delayMillis = 90), initialScale = 0.92f))
                 .togetherWith(fadeOut(tween(90))).using(SizeTransform(clip = false))
     }) { lyrics ->
-        if (lyrics) LyricsPanel(Modifier.fillMaxSize())
+        // The lyrics card casts the artwork's shadow too, so switching between them keeps the same depth.
+        if (lyrics) LyricsPanel(Modifier.fillMaxSize().artworkShadow())
         // A soft shadow under the artwork lifts it off the backdrop (it stays put while the artwork cross-fades).
         else Crossfade(artwork, Modifier.fillMaxSize().artworkShadow(), animationSpec = SongChangeFade.spec(), label = "song artwork") { model ->
             ArtworkImage(model, Icons.Default.MusicNote, Modifier.fillMaxSize(), MaterialTheme.shapes.large)
