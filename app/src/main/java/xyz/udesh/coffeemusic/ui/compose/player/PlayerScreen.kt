@@ -42,6 +42,8 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
+import xyz.udesh.coffeemusic.ui.compose.OptionsExtra
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -196,7 +198,9 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
                         IconButton(onClick = { player.clearQueue() }) { Icon(Icons.Default.ClearAll, contentDescription = "Clear queue") }
                     } else if (!tv) {
                         val anchor = rememberOptionsAnchor()
-                        IconButton(onClick = anchor.open { actions.songOptions(song) }, modifier = anchor.modifier) {
+                        IconButton(onClick = anchor.open {
+                            actions.songOptions(song, extras = listOf(OptionsExtra(Icons.Default.Share, "Share as story") { actions.shareStory(song) }))
+                        }, modifier = anchor.modifier) {
                             Icon(Icons.Default.MoreVert, contentDescription = "Song options")
                         }
                     }
@@ -620,7 +624,9 @@ private fun QueueList(state: PlayerUiState, artworkBackground: Boolean, modifier
                                         Icon(Icons.Default.Close, contentDescription = "Remove from queue")
                                     }
                                     val anchor = rememberOptionsAnchor()
-                                    IconButton(onClick = anchor.open { actions.songOptions(song) }, modifier = anchor.modifier) {
+                                    IconButton(onClick = anchor.open {
+                            actions.songOptions(song, extras = listOf(OptionsExtra(Icons.Default.Share, "Share as story") { actions.shareStory(song) }))
+                        }, modifier = anchor.modifier) {
                                         Icon(Icons.Default.MoreVert, contentDescription = "Song options")
                                     }
                                 }
@@ -642,7 +648,7 @@ internal fun queueKeys(queue: List<Song>): List<String> {
 
 /** The app's logo: the music-play icon and "Coffee", in the primary accent (the play button's colour). */
 @Composable
-private fun CoffeeLogo() {
+internal fun CoffeeLogo() {
     val accent = MaterialTheme.colorScheme.primary
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) {}) {
         Icon(painterResource(R.drawable.ic_music_play), contentDescription = null, tint = accent, modifier = Modifier.size(32.dp))

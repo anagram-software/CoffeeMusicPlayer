@@ -46,7 +46,8 @@ import xyz.udesh.coffeemusic.ui.compose.components.sortedSongs
 
 /** What an options menu is for. */
 sealed interface OptionsTarget {
-    data class ForSong(val song: Song, val playlist: Playlist? = null) : OptionsTarget
+    /** [extras]: page-specific actions, shown as the menu's last group (the full player's "Share as story"). */
+    data class ForSong(val song: Song, val playlist: Playlist? = null, val extras: List<OptionsExtra> = emptyList()) : OptionsTarget
     /**
      * [playlist]: a user playlist, offering rename and delete ([fromPlaylistPage]: deleting leaves its page).
      * [extras]: page-specific actions, shown as the menu's last group (an artist's image, for example).
@@ -80,6 +81,8 @@ sealed interface AppDialog {
      * A downloaded playlist's options: turn auto-download on or off ([auto]: it's on), or remove its
      * downloads (which also turns it off).
      */
+    /** A story image of the playing [song] to save or share. */
+    data class ShareStory(val song: Song) : AppDialog
     data class ManageAutoDownload(val title: String, val songs: List<Song>, val autoKey: String, val auto: Boolean) : AppDialog
 }
 
@@ -235,7 +238,11 @@ class AppActions(
     }
 
     // Menus and dialogs
-    fun songOptions(song: Song, playlist: Playlist? = null) { menu = OptionsMenu(OptionsTarget.ForSong(song, playlist), menuAnchor) }
+    fun songOptions(song: Song, playlist: Playlist? = null, extras: List<OptionsExtra> = emptyList()) {
+        menu = OptionsMenu(OptionsTarget.ForSong(song, playlist, extras), menuAnchor)
+    }
+    /** The playing song as a story image, to save or share (from the full player). */
+    fun shareStory(song: Song) { dialog = AppDialog.ShareStory(song) }
     fun collectionOptions(title: String, songs: List<Song>, extras: List<OptionsExtra> = emptyList()) {
         menu = OptionsMenu(OptionsTarget.ForCollection(title, songs, extras = extras), menuAnchor)
     }

@@ -224,7 +224,8 @@ private fun songActions(target: OptionsTarget.ForSong, actions: AppActions): Lis
             if (song.isRemote) emptyList() else listOf(
                     MenuAction(Icons.Default.Edit, "Edit tags") { actions.openEditor(song) },
                     MenuAction(Icons.Default.Share, "Share") { actions.share(song) },
-                    MenuAction(Icons.Default.Delete, "Delete from device", destructive = true) { actions.deleteSongs(songs) }))
+                    MenuAction(Icons.Default.Delete, "Delete from device", destructive = true) { actions.deleteSongs(songs) }),
+            target.extras.map { MenuAction(it.icon, it.label, onClick = it.onClick) })
 }
 
 /** Play, collect and playlist actions for an album, artist, genre or playlist. */

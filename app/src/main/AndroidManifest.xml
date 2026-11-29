@@ -106,6 +106,17 @@
             android:exported="true"
             tools:ignore="ExportedContentProvider" />
 
+        <!-- Files the app shares with other apps (the story image of the playing song). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Offline downloads of music server songs. -->
         <service
             android:name=".playback.DownloadsService"

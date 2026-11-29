@@ -40,6 +40,7 @@ import xyz.udesh.coffeemusic.data.subsonic.SubsonicRepository
 import xyz.udesh.coffeemusic.model.Playlist
 import xyz.udesh.coffeemusic.ui.compose.AppActions
 import xyz.udesh.coffeemusic.ui.compose.AppDialog
+import xyz.udesh.coffeemusic.ui.compose.player.ShareStoryDialog
 import org.koin.compose.koinInject
 
 /** Dialog with a single text field (playlist names...). */
@@ -95,6 +96,7 @@ fun AppDialogHost(actions: AppActions) {
             }
         }
         is AppDialog.DownloadPlaylist -> DownloadPlaylistDialog(dialog, actions, dismiss)
+        is AppDialog.ShareStory -> ShareStoryDialog(dialog.song, actions, dismiss)
         is AppDialog.ManageAutoDownload -> AlertDialog(
                 onDismissRequest = dismiss,
                 title = { Text(if (dialog.auto) "Auto-download" else "Downloaded") },
