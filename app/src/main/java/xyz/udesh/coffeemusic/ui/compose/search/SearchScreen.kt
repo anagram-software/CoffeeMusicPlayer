@@ -1,5 +1,7 @@
 package xyz.udesh.coffeemusic.ui.compose.search
 
+import xyz.udesh.coffeemusic.ui.compose.components.RefreshBox
+import xyz.udesh.coffeemusic.ui.compose.components.RefreshButton
 import xyz.udesh.coffeemusic.ui.compose.components.rememberScaffoldFocus
 import xyz.udesh.coffeemusic.ui.compose.components.ScaffoldFocusContent
 import xyz.udesh.coffeemusic.ui.compose.components.PageLoadingIndicator
@@ -66,12 +68,15 @@ fun SearchScreen(viewModel: SearchViewModel = koinViewModel()) {
     val results by viewModel.results.collectAsStateWithLifecycle()
     val actions = LocalAppActions.current
     val currentId = rememberCurrentSongId()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    // Pull to refresh searches the server again; only with a query (device results update by themselves).
+    val canRefresh = viewModel.isServer && query.isNotBlank()
 
     val focus = rememberScaffoldFocus()
     Scaffold(topBar = {
         TopAppBar(
                 modifier = focus.topBar,
-                actions = { SettingsButton() },
+                actions = { RefreshButton(viewModel::refresh, canRefresh); SettingsButton() },
                 title = {
                     TextField(
                             value = query,
@@ -94,8 +99,10 @@ fun SearchScreen(viewModel: SearchViewModel = koinViewModel()) {
             r.error != null -> Text(r.error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(padding).padding(16.dp))
             query.isNotBlank() && r.isEmpty -> EmptyState("No results for \"$query\"", Modifier.padding(padding), Icons.Default.Search)
             else -> ScaffoldFocusContent(focus, padding) {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-                    results(r.artists, r.albums, r.songs, currentId, actions)
+                RefreshBox(refreshing, viewModel::refresh, Modifier.fillMaxSize(), enabled = canRefresh, indicatorTop = padding.calculateTopPadding()) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+                        results(r.artists, r.albums, r.songs, currentId, actions)
+                    }
                 }
             }
         }

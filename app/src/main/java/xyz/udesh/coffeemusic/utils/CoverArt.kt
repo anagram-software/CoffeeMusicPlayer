@@ -14,6 +14,10 @@ import xyz.udesh.coffeemusic.model.Album
 import xyz.udesh.coffeemusic.model.Song
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.ConcurrentHashMap
 
 /** Coil model for music server artwork ([id] is a Subsonic cover art ID). */
@@ -38,6 +42,8 @@ class CoverArtMapper(private val subsonic: () -> SubsonicRepository) : Mapper<Co
  *   the new ID loads.
  * - **Unversioned** (other servers, Octo-Fiesta's `ext-…`): the picture behind an ID can change, so
  *   the cached one shows at once and is fetched again from the server once per app run, then replaced.
+ *
+ * A pull to refresh ([refreshAll]) fetches the covers on screen again, both kinds.
  */
 object CoverArtCache {
 
@@ -56,8 +62,21 @@ object CoverArtCache {
     /** Unversioned IDs fetched (or tried) from the server in this app run. */
     private val revalidated = ConcurrentHashMap.newKeySet<String>()
 
+    private val _generation = MutableStateFlow(0)
+    /**
+     * Bumped by [refreshAll]: artwork on screen at that moment loads again from the server, versioned
+     * IDs included (an artist's picture can change under the same ID). Artwork that shows later uses
+     * the cache as usual.
+     */
+    val generation: StateFlow<Int> = _generation.asStateFlow()
+
     /** Whether [data] should be fetched from the server even though it may be cached. */
     fun needsRevalidation(data: CoverArt): Boolean = latestId(data.id) == null && key(data) !in revalidated
+
+    /** Pull to refresh: the covers on screen are fetched again (see [generation]). */
+    fun refreshAll() {
+        _generation.update { it + 1 }
+    }
 
     fun markRevalidated(data: CoverArt) {
         revalidated += key(data)

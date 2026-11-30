@@ -31,12 +31,14 @@ import java.io.FileNotFoundException
 
 
 /** Decodes an image (content Uri, URL, [AlbumArt]...) into a software bitmap, or null on failure. */
-suspend fun loadBitmap(context: Context, data: Any?, size: Int = 500): Bitmap? {
+suspend fun loadBitmap(context: Context, data: Any?, size: Int = 500, fresh: Boolean = false): Bitmap? {
     val request = ImageRequest.Builder(context)
             .data(data)
             .size(size)
             .allowHardware(false)
             .memoryCachePolicy(CachePolicy.DISABLED)
+            // Fetched again (after a pull to refresh), not read from the disk cache.
+            .apply { if (fresh) diskCachePolicy(CachePolicy.WRITE_ONLY) }
             .build()
     return (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap()
 }

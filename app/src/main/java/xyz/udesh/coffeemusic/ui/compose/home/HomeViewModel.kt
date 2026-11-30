@@ -13,6 +13,7 @@ import xyz.udesh.coffeemusic.ui.compose.components.SortSettings
 import xyz.udesh.coffeemusic.ui.compose.components.sortedPlaylists
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import xyz.udesh.coffeemusic.ui.compose.components.Refresher
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import xyz.udesh.coffeemusic.data.media.songsToAlbums
@@ -62,6 +63,13 @@ class HomeViewModel(sourceStore: MusicSourceStore, mediaRepository: MediaReposit
 
     fun retry() { reload.value++ }
 
+    private val refresher = Refresher(viewModelScope)
+    /** A pull to refresh is running. */
+    val refreshing: StateFlow<Boolean> = refresher.refreshing
+
+    /** Fetches the server's sections again (pull to refresh; the device's update by themselves). */
+    fun refresh() = refresher.refresh { reload.value++ }
+
     init {
         viewModelScope.launch(Dispatchers.IO) { PlaylistPlays.load() }
     }
@@ -93,13 +101,13 @@ class HomeViewModel(sourceStore: MusicSourceStore, mediaRepository: MediaReposit
     private fun serverContent(): Flow<HomeContent> = combine(reload, subsonic.playlistsVersion, subsonic.playsVersion) { a, b, c -> Triple(a, b, c) }.flatMapLatest {
         flow {
             val home = try {
-                coroutineScope {
+                refresher.track { coroutineScope {
                     val added = async { subsonic.albums(ServerAlbumSort.NEWEST, offset = 0, count = SECTION_SIZE) }
                     val played = async { subsonic.recentAlbums(SECTION_SIZE) }
                     val most = async { subsonic.albums(ServerAlbumSort.FREQUENT, offset = 0, count = SECTION_SIZE) }
                     val playlists = async { subsonic.playlists() }
                     ServerHome(added.await(), played.await(), most.await(), playlists.await())
-                }
+                } }
             } catch (e: SubsonicException) {
                 emit(HomeContent(error = e.message ?: "Couldn't reach the server"))
                 return@flow

@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
+import xyz.udesh.coffeemusic.ui.compose.components.Refresher
 
 /** One Discover section: its first items, or why they couldn't be loaded. */
 data class DiscoverSection(val category: RecCategory, val items: List<RecItem>, val total: Int, val error: String? = null)
@@ -51,15 +53,26 @@ class DiscoverViewModel(private val recs: CoffeeRecs) : ViewModel() {
 
     fun retry() { reload.value++ }
 
+    private val refresher = Refresher(viewModelScope)
+    /** A pull to refresh is running. */
+    val refreshing: StateFlow<Boolean> = refresher.refreshing
+
+    /** Loads every list again (pull to refresh), keeping the page as it is meanwhile. */
+    fun refresh() = refresher.refresh { reload.value++ }
+
     val state: StateFlow<DiscoverState> = combine(recs.api, reload) { api, _ -> api }.flatMapLatest { api ->
         if (api == null) flowOf(DiscoverState.NotSetUp)
         else flow<Pair<List<DiscoverSection>, Boolean>?> {
-            emit(null)
+            val refreshing = refresher.isRefreshing
+            if (!refreshing) emit(null)
             recs.ensureFeedbackLoaded()
-            val (sections, ready) = coroutineScope {
-                val ready = async { isReady() }
-                loadSections() to ready.await()
+            val (sections, ready) = refresher.track {
+                coroutineScope {
+                    val ready = async { isReady() }
+                    loadSections() to ready.await()
+                }
             }
+            if (refreshing) viewModelScope.launch { recs.refreshSession(sections.songItems()) }
             emit(sections to (ready == false))
             if (ready == false) {
                 // A first sign-in: the service syncs and scores this user's library in the background.
@@ -95,6 +108,8 @@ class DiscoverViewModel(private val recs: CoffeeRecs) : ViewModel() {
         null
     }
 
+    private fun List<DiscoverSection>.songItems() = filter { it.category.kind == RecKind.SONG }.flatMap { it.items }
+
     private fun sectionSize(category: RecCategory) = if (category.kind == RecKind.SONG) SONG_ROWS else CARDS
 
     companion object {
@@ -115,6 +130,10 @@ class DiscoverCategoryViewModel(val category: RecCategory, private val recs: Cof
     private val loaded = MutableStateFlow(RecListState())
     private var job: Job? = null
 
+    private val refresher = Refresher(viewModelScope)
+    /** A pull to refresh is running. */
+    val refreshing: StateFlow<Boolean> = refresher.refreshing
+
     /** Without the items dismissed since loading. */
     val state: StateFlow<RecListState> = combine(loaded, recs.dismissed) { s, dismissed ->
         s.copy(items = s.items.filterNot { hiddenBy(it, dismissed) })
@@ -125,10 +144,24 @@ class DiscoverCategoryViewModel(val category: RecCategory, private val recs: Cof
         loadMore()
     }
 
+    /** Loads the list again from the start (pull to refresh); the old items stay until the first page arrives. */
+    fun refresh() = refresher.refreshWith {
+        job?.cancelAndJoin()
+        try {
+            val page = recs.page(category, offset = 0, limit = PAGE_SIZE)
+            val items = page.items.distinctBy { it.mbid }
+            loaded.value = RecListState(items = items, total = page.total, loading = false,
+                    endReached = page.items.isEmpty() || page.items.size >= page.total)
+            if (category.kind == RecKind.SONG) viewModelScope.launch { recs.refreshSession(items) }
+        } catch (e: RecsException) {
+            loaded.update { it.copy(loading = false, error = e.message ?: "Couldn't load") }
+        }
+    }
+
     /** Loads the next page (or retries the failed one). */
     fun loadMore() {
         val s = loaded.value
-        if (job?.isActive == true || s.endReached) return
+        if (job?.isActive == true || s.endReached || refresher.isRefreshing) return
         loaded.update { it.copy(loading = true, error = null) }
         job = viewModelScope.launch {
             try {

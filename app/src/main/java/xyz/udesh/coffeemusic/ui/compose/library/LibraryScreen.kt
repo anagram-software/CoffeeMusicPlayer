@@ -1,5 +1,8 @@
 package xyz.udesh.coffeemusic.ui.compose.library
 
+import xyz.udesh.coffeemusic.ui.compose.components.Refresher
+import xyz.udesh.coffeemusic.ui.compose.components.RefreshBox
+import xyz.udesh.coffeemusic.ui.compose.components.RefreshButton
 import xyz.udesh.coffeemusic.ui.compose.components.rememberOptionsAnchor
 import xyz.udesh.coffeemusic.ui.compose.components.PageLoadingIndicator
 import androidx.compose.foundation.background
@@ -138,6 +141,13 @@ class LibraryOverviewViewModel(sourceStore: MusicSourceStore, mediaRepository: M
     private val reload = MutableStateFlow(0)
     fun retry() { reload.value++ }
 
+    private val refresher = Refresher(viewModelScope)
+    /** A pull to refresh is running. */
+    val refreshing: StateFlow<Boolean> = refresher.refreshing
+
+    /** Fetches recently played again (pull to refresh; server only, the device's updates by itself). */
+    fun refresh() = refresher.refresh { reload.value++ }
+
     init {
         viewModelScope.launch(Dispatchers.IO) { PlaylistPlays.load() }
     }
@@ -151,7 +161,7 @@ class LibraryOverviewViewModel(sourceStore: MusicSourceStore, mediaRepository: M
             if (isServer) reload.flatMapLatest {
                 flow {
                     // The spinner only on the first load and retries; reloads after plays and playlist edits swap in quietly.
-                    emit(LoadState())
+                    if (!refresher.isRefreshing) emit(LoadState())
                     emitAll(combine(subsonic.playlistsVersion, subsonic.playsVersion) { a, b -> a to b }.flatMapLatest { serverRecent(subsonic) })
                 }
             } else mediaRepository.observeRecentlyPlayed(RECENT_COUNT).map { LoadState(it) }
@@ -159,10 +169,12 @@ class LibraryOverviewViewModel(sourceStore: MusicSourceStore, mediaRepository: M
 
     private fun serverRecent(subsonic: SubsonicRepository): Flow<LoadState<List<RecentItem>>> = flow {
         val (albums, playlists) = try {
-            coroutineScope {
-                val albums = async { subsonic.recentAlbums(RECENT_COUNT) }
-                val playlists = async { subsonic.playlists() }
-                albums.await() to playlists.await()
+            refresher.track {
+                coroutineScope {
+                    val albums = async { subsonic.recentAlbums(RECENT_COUNT) }
+                    val playlists = async { subsonic.playlists() }
+                    albums.await() to playlists.await()
+                }
             }
         } catch (e: SubsonicException) {
             emit(LoadState(error = e.message ?: "Couldn't reach the server"))
@@ -179,33 +191,37 @@ class LibraryOverviewViewModel(sourceStore: MusicSourceStore, mediaRepository: M
 fun LibraryScreen(viewModel: LibraryOverviewViewModel = koinViewModel()) {
     val recent by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
     val actions = LocalAppActions.current
-    TopLevelScaffold("Library") { padding ->
-        LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item(key = "categories", span = { GridItemSpan(maxLineSpan) }) { CategoryList { actions.openLibraryCategory(it) } }
-            item(key = "recent-header", span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Recently played", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    // On the device the row comes from the smart playlist, which "See all" opens.
-                    if (!viewModel.isServer && !recent.data.isNullOrEmpty()) {
-                        TextButton(onClick = { actions.openPlaylist(Playlist(Playlist.RECENTLY_PLAYED)) }) { Text("See all") }
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    TopLevelScaffold("Library", actions = { RefreshButton(viewModel::refresh, viewModel.isServer) }) { padding ->
+        RefreshBox(refreshing, viewModel::refresh, Modifier.fillMaxSize(), enabled = viewModel.isServer,
+                indicatorTop = padding.calculateTopPadding()) {
+            LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item(key = "categories", span = { GridItemSpan(maxLineSpan) }) { CategoryList { actions.openLibraryCategory(it) } }
+                item(key = "recent-header", span = { GridItemSpan(maxLineSpan) }) {
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Recently played", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        // On the device the row comes from the smart playlist, which "See all" opens.
+                        if (!viewModel.isServer && !recent.data.isNullOrEmpty()) {
+                            TextButton(onClick = { actions.openPlaylist(Playlist(Playlist.RECENTLY_PLAYED)) }) { Text("See all") }
+                        }
                     }
                 }
-            }
-            val played = recent.data
-            when {
-                recent.error != null -> item(key = "recent-error", span = { GridItemSpan(maxLineSpan) }) {
-                    ServerNotice("Couldn't load: ${recent.error}", viewModel::retry)
+                val played = recent.data
+                when {
+                    recent.error != null -> item(key = "recent-error", span = { GridItemSpan(maxLineSpan) }) {
+                        ServerNotice("Couldn't load: ${recent.error}", viewModel::retry)
+                    }
+                    played == null -> item(key = "recent-loading", span = { GridItemSpan(maxLineSpan) }) {
+                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
+                    }
+                    played.isEmpty() -> item(key = "recent-empty", span = { GridItemSpan(maxLineSpan) }) {
+                        Text("Albums and playlists you play show up here", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    else -> items(played, key = { it.key }) { RecentCard(it, actions) }
                 }
-                played == null -> item(key = "recent-loading", span = { GridItemSpan(maxLineSpan) }) {
-                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
-                }
-                played.isEmpty() -> item(key = "recent-empty", span = { GridItemSpan(maxLineSpan) }) {
-                    Text("Albums and playlists you play show up here", style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                else -> items(played, key = { it.key }) { RecentCard(it, actions) }
             }
         }
     }

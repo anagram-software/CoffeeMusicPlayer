@@ -16,6 +16,7 @@ import xyz.udesh.coffeemusic.model.Artist
 import xyz.udesh.coffeemusic.model.Playlist
 import xyz.udesh.coffeemusic.model.Song
 import xyz.udesh.coffeemusic.ui.compose.components.SortSettings
+import xyz.udesh.coffeemusic.ui.compose.components.Refresher
 import xyz.udesh.coffeemusic.ui.compose.components.sortedAlbums
 import xyz.udesh.coffeemusic.ui.compose.components.sortedSongs
 import xyz.udesh.coffeemusic.ui.compose.components.sortedPlaylists
@@ -57,19 +58,19 @@ private fun <T> Flow<T>.stateIn(vm: ViewModel, initial: T): StateFlow<T> =
         stateIn(vm.viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
 
 /**
- * Loads [load] from the music server, emitting null first (loading). Failures land in [error];
- * bumping [reload] tries again.
+ * Loads [load] from the music server, emitting null first (loading) unless [refresher] is refreshing,
+ * which keeps the old content until the new arrives. Failures land in [error]; bumping [reload] tries again.
  */
-private fun <T> serverFlow(reload: StateFlow<Int>, error: MutableStateFlow<String?>, load: suspend () -> T): Flow<T?> =
+private fun <T> serverFlow(reload: StateFlow<Int>, error: MutableStateFlow<String?>, refresher: Refresher, load: suspend () -> T): Flow<T?> =
         reload.flatMapLatest {
             flow {
-                emit(null)
+                if (!refresher.isRefreshing) emit(null)
                 error.value = null
-                emit(try { load() } catch (e: SubsonicException) { error.value = e.message ?: "Couldn't reach the server"; null })
+                emit(try { refresher.track(load) } catch (e: SubsonicException) { error.value = e.message ?: "Couldn't reach the server"; null })
             }
         }
 
-/** Shared by detail screens that can show music server content: an error message and a retry. */
+/** Shared by detail screens that can show music server content: an error message, a retry and pull to refresh. */
 abstract class SourceAwareViewModel : ViewModel() {
     protected val reload = MutableStateFlow(0)
     protected val _error = MutableStateFlow<String?>(null)
@@ -77,13 +78,22 @@ abstract class SourceAwareViewModel : ViewModel() {
     val error: StateFlow<String?> = _error.asStateFlow()
     fun retry() { reload.value++ }
 
-    protected fun <T> server(load: suspend () -> T): Flow<T?> = serverFlow(reload, _error, load)
+    protected val refresher = Refresher(viewModelScope)
+    /** A pull to refresh is running. */
+    val refreshing: StateFlow<Boolean> = refresher.refreshing
+
+    /** Fetches everything from the server again (pull to refresh), keeping the page as it is meanwhile. */
+    open fun refresh() = refresher.refresh { reload.value++ }
+
+    protected fun <T> server(load: suspend () -> T): Flow<T?> = serverFlow(reload, _error, refresher, load)
 }
 
 class AlbumDetailViewModel(albumId: Long, private val remoteId: String?, mediaRepository: MediaRepository, private val subsonic: SubsonicRepository) : SourceAwareViewModel() {
-    private val details: Flow<ServerAlbumDetails?> =
-            if (remoteId != null) server { subsonic.albumDetails(remoteId) }
-            else mediaRepository.observeAlbumSongs(albumId).map { ServerAlbumDetails(AlbumTracks(it, emptyList()), genre = null, year = 0) }
+    // Shared: the flows below would otherwise each fetch the album.
+    private val details: StateFlow<ServerAlbumDetails?> =
+            (if (remoteId != null) server { subsonic.albumDetails(remoteId) }
+            else mediaRepository.observeAlbumSongs(albumId).map { ServerAlbumDetails(AlbumTracks(it, emptyList()), genre = null, year = 0) })
+                    .stateIn(this, null)
 
     private val tracks: Flow<AlbumTracks?> = details.map { it?.tracks }
 
@@ -178,10 +188,13 @@ class ArtistDetailViewModel(
     val imageVersion = MutableStateFlow(0)
 
     init {
+        // Again on pull to refresh (the old bio and similar artists stay until then).
         if (remoteId != null) viewModelScope.launch {
-            val info = runCatching { subsonic.artistInfo(remoteId) }.getOrNull()
-            _similar.value = info?.similarArtists.orEmpty()
-            _bio.value = info?.biography?.let { it to emptyList() }
+            reload.collectLatest {
+                val info = runCatching { refresher.track { subsonic.artistInfo(remoteId) } }.getOrNull()
+                _similar.value = info?.similarArtists.orEmpty()
+                _bio.value = info?.biography?.let { it to emptyList() }
+            }
         }
     }
 
@@ -238,7 +251,7 @@ class PlaylistDetailViewModel(
         // Reload when stars change elsewhere (e.g. from the player).
         combine(reload, subsonic.starredIds.map { it.size }.distinctUntilChanged()) { _, _ -> }.mapLatest {
             _error.value = null
-            try { subsonic.loadStarred() } catch (e: SubsonicException) { _error.value = e.message; emptyList() }
+            try { refresher.track { subsonic.loadStarred() } } catch (e: SubsonicException) { _error.value = e.message; emptyList() }
         }.distinctUntilChanged()
     } else mediaRepository.observeFavorites()
 
@@ -247,7 +260,7 @@ class PlaylistDetailViewModel(
             combine(subsonic.playlistsVersion, reload) { a, b -> a to b }.collectLatest {
                 _error.value = null
                 try {
-                    remoteSongs.value = subsonic.playlistSongs(remoteId).onEachIndexed { i, song -> song.playlistSongId = i.toLong() }
+                    remoteSongs.value = refresher.track { subsonic.playlistSongs(remoteId) }.onEachIndexed { i, song -> song.playlistSongId = i.toLong() }
                 } catch (e: SubsonicException) {
                     _error.value = e.message
                 }
@@ -303,7 +316,7 @@ class PlaylistAddSongsViewModel(private val playlistId: Long, private val mediaR
 class PlaylistsViewModel(
         sourceStore: MusicSourceStore,
         mediaRepository: MediaRepository,
-        subsonic: SubsonicRepository,
+        private val subsonic: SubsonicRepository,
         downloads: DownloadRepository
 ) : SourceAwareViewModel() {
     val isServer = sourceStore.isServer
@@ -311,7 +324,7 @@ class PlaylistsViewModel(
     private val serverPlaylists = combine(subsonic.playlistsVersion, reload) { a, b -> a to b }.flatMapLatest {
         flow {
             _error.value = null
-            emit(try { subsonic.playlists() } catch (e: SubsonicException) { _error.value = e.message; emptyList() })
+            emit(try { refresher.track { subsonic.playlists() } } catch (e: SubsonicException) { _error.value = e.message; emptyList() })
         }
     }
 
@@ -333,6 +346,12 @@ class PlaylistsViewModel(
         // The Favorites count comes from the server's stars.
         if (isServer) viewModelScope.launch { subsonic.ensureStarredLoaded() }
     }
+
+    /** Also reloads the stars (the Favorites count). */
+    override fun refresh() = refresher.refresh {
+        reload.value++
+        if (isServer) viewModelScope.launch { runCatching { refresher.track { subsonic.loadStarred() } } }
+    }
 }
 
 data class SearchResults(
@@ -351,6 +370,15 @@ data class SearchResults(
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class SearchViewModel(sourceStore: MusicSourceStore, mediaRepository: MediaRepository, subsonic: SubsonicRepository) : ViewModel() {
     val query = MutableStateFlow("")
+    val isServer = sourceStore.isServer
+
+    private val reload = MutableStateFlow(0)
+    private val refresher = Refresher(viewModelScope)
+    /** A pull to refresh is running. */
+    val refreshing: StateFlow<Boolean> = refresher.refreshing
+
+    /** Searches the server again (pull to refresh), keeping the results on screen meanwhile. */
+    fun refresh() = refresher.refresh { reload.value++ }
 
     private val device: Flow<SearchResults> = query.debounce(200).flatMapLatest { q ->
         if (q.isBlank()) flowOf(SearchResults())
@@ -362,18 +390,18 @@ class SearchViewModel(sourceStore: MusicSourceStore, mediaRepository: MediaRepos
         }
     }
 
-    private val server: Flow<SearchResults> = query.debounce(400).transformLatest { q ->
+    private val server: Flow<SearchResults> = combine(query.debounce(400), reload) { q, _ -> q }.transformLatest { q ->
         if (q.isBlank()) {
             emit(SearchResults())
             return@transformLatest
         }
-        emit(SearchResults(searching = true))
+        if (!refresher.isRefreshing) emit(SearchResults(searching = true))
         emit(try {
-            subsonic.search(q).let { SearchResults(it.songs, it.albums, it.artists) }
+            refresher.track { subsonic.search(q) }.let { SearchResults(it.songs, it.albums, it.artists) }
         } catch (e: SubsonicException) {
             SearchResults(error = e.message ?: "Couldn't reach the server")
         })
     }
 
-    val results: StateFlow<SearchResults> = (if (sourceStore.isServer) server else device).stateIn(this, SearchResults())
+    val results: StateFlow<SearchResults> = (if (isServer) server else device).stateIn(this, SearchResults())
 }

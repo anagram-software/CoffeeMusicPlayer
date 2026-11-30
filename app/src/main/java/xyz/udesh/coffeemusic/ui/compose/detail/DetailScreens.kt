@@ -1,5 +1,11 @@
 package xyz.udesh.coffeemusic.ui.compose.detail
 
+import xyz.udesh.coffeemusic.ui.compose.components.fadingTopAppBarColors
+import xyz.udesh.coffeemusic.ui.compose.components.TopBarScroll
+import xyz.udesh.coffeemusic.ui.compose.components.LocalTopBarScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import xyz.udesh.coffeemusic.ui.compose.components.RefreshBox
+import xyz.udesh.coffeemusic.ui.compose.components.RefreshButton
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -180,13 +186,15 @@ fun DetailScaffold(title: String, actions: @Composable () -> Unit = {}, content:
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HeaderScaffold(title: String, listState: LazyListState?, actions: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+private fun HeaderScaffold(title: String, listState: LazyListState?, actions: @Composable () -> Unit = {},
+                           refreshing: Boolean = false, onRefresh: (() -> Unit)? = null, content: @Composable (PaddingValues) -> Unit) {
     val appActions = LocalAppActions.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val showTitle by remember(listState) { derivedStateOf { listState == null || listState.firstVisibleItemIndex > 0 } }
+    val topBarScroll = remember(scrollBehavior) { TopBarScroll(scrollBehavior.nestedScrollConnection) }
     val focus = rememberScaffoldFocus()
     Scaffold(
-            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            modifier = topBarScroll.scaffoldModifier,
             topBar = {
                 TopAppBar(
                         modifier = focus.topBar,
@@ -198,13 +206,18 @@ private fun HeaderScaffold(title: String, listState: LazyListState?, actions: @C
                         navigationIcon = {
                             IconButton(onClick = { appActions.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                         },
-                        actions = { actions() },
+                        actions = { onRefresh?.let { RefreshButton(it) }; actions() },
+                        colors = fadingTopAppBarColors(scrollBehavior),
                         scrollBehavior = scrollBehavior)
             },
             content = { padding ->
                 ScaffoldFocusContent(focus, padding) {
                     // Focus moves (Play on opening, songs) scroll only to keep the item clear of the top bar.
-                    BelowTopBarScrolling(padding.calculateTopPadding()) { content(padding.withPageBottom()) }
+                    BelowTopBarScrolling(padding.calculateTopPadding()) {
+                        // Pull to refresh: server pages only (device music updates by itself).
+                        CompositionLocalProvider(LocalTopBarScroll provides topBarScroll) { RefreshBox(refreshing, onRefresh ?: {}, Modifier.fillMaxSize(), enabled = onRefresh != null,
+                                indicatorTop = padding.calculateTopPadding()) { content(padding.withPageBottom()) } }
+                    }
                 }
             })
 }
@@ -429,11 +442,12 @@ private fun AlbumDetailContent(viewModel: AlbumDetailViewModel, artwork: Any, al
     val currentId = rememberCurrentSongId()
     val actions = LocalAppActions.current
     val listState = rememberLazyListState()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     HeaderScaffold(title, listState, actions = {
         if (remoteId != null) DownloadButton(songs.orEmpty())
         SortMenu(SortSettings.albumSongs.group(SongSortOptions, sort))
         CollectionMenuButton(title, songs.orEmpty())
-    }) { padding ->
+    }, refreshing = refreshing, onRefresh = if (remoteId != null) viewModel::refresh else null) { padding ->
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
             item(key = "header") {
                 val list = songs.orEmpty()
@@ -533,8 +547,9 @@ private fun ArtistDetailContent(viewModel: ArtistDetailViewModel, artistId: Long
     val actions = LocalAppActions.current
     val artist = Artist(artistId, name, remoteId, coverArt)
     val listState = rememberLazyListState()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
 
-    HeaderScaffold(name, listState, actions = {
+    HeaderScaffold(name, listState, refreshing = refreshing, onRefresh = if (viewModel.isRemote) viewModel::refresh else null, actions = {
         // Server artists' songs are their top songs, in rank order.
         if (viewModel.isRemote) SortMenu(SortSettings.artistAlbums.group(AlbumSortOptions, albumSort))
         else SortMenu(SortSettings.artistAlbums.group(AlbumSortOptions, albumSort),
@@ -669,7 +684,8 @@ fun GenreDetailScreen(genreId: Long, name: String, remote: Boolean = false) {
     val albumSort by SortSettings.genreAlbums.state.collectAsStateWithLifecycle()
     val currentId = rememberCurrentSongId()
     val actions = LocalAppActions.current
-    HeaderScaffold(name, listState = null, actions = {
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    HeaderScaffold(name, listState = null, refreshing = refreshing, onRefresh = if (remote) viewModel::refresh else null, actions = {
         SortMenu(SortSettings.genreAlbums.group(AlbumSortOptions, albumSort),
                 SortSettings.genreSongs.group(SongSortOptions, songSort))
         CollectionMenuButton(name, songs.orEmpty())
@@ -718,8 +734,11 @@ private fun PlaylistDetailContent(viewModel: PlaylistDetailViewModel, artwork: A
     // Editable: device user playlists, and server playlists the server lets us change.
     val isUser = type == Playlist.USER && !readonly
     val listState = rememberLazyListState()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    // Server playlists and the server's Favorites (stars); Downloads and device playlists are on the device.
+    val fromServer = remoteId != null || (type == Playlist.FAVORITES && actions.isServer)
 
-    HeaderScaffold(title, listState, actions = {
+    HeaderScaffold(title, listState, refreshing = refreshing, onRefresh = if (fromServer) viewModel::refresh else null, actions = {
         // Picking from the device library only fits device playlists; server playlists get songs via "Add to playlist".
         if (isUser && remoteId == null) IconButton(onClick = { actions.openPlaylistAddSongs(playlist) }) { Icon(Icons.Default.Add, contentDescription = "Add songs") }
         // Server playlists download for offline listening; the Downloads list offers removing them all.

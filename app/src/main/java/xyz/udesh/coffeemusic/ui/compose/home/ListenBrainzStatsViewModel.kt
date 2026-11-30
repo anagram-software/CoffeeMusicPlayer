@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import xyz.udesh.coffeemusic.ui.compose.components.Refresher
 
 sealed interface ListenBrainzStatsState {
     /** Not connected to ListenBrainz: nothing is shown. */
@@ -55,12 +56,21 @@ class ListenBrainzStatsViewModel(private val account: ListenBrainzAccount, scrob
     }
 
     /** Fetches the stats from ListenBrainz (on navigating to Home, or Retry); keeps showing the old ones meanwhile. */
-    fun refresh() = load()
+    fun refresh() { load() }
 
-    private fun load() {
-        if (!account.isConnected || job?.isActive == true) return
+    private val refresher = Refresher(viewModelScope)
+    /** A pull to refresh is running. */
+    val refreshing: StateFlow<Boolean> = refresher.refreshing
+
+    /** Pull to refresh: [refresh], with [refreshing] true until the stats are in. */
+    fun pullRefresh() = refresher.refreshWith { load()?.join() }
+
+    /** Starts a fetch, or returns the one running; null when not connected. */
+    private fun load(): Job? {
+        if (!account.isConnected) return null
+        job?.takeIf { it.isActive }?.let { return it }
         if (_state.value !is ListenBrainzStatsState.Loaded) _state.value = ListenBrainzStatsState.Loading
-        job = viewModelScope.launch {
+        return viewModelScope.launch {
             try {
                 val stats = account.loadStats(artistArtwork = ::serverArtistArtwork) ?: return@launch
                 // Keep the local count if it's ahead (listens ListenBrainz hasn't counted yet).
@@ -71,7 +81,7 @@ class ListenBrainzStatsViewModel(private val account: ListenBrainzAccount, scrob
                 // Keep stale stats rather than replacing them with an error.
                 if (_state.value !is ListenBrainzStatsState.Loaded) _state.value = ListenBrainzStatsState.Failed(e.message ?: "Couldn't load ListenBrainz")
             }
-        }
+        }.also { job = it }
     }
 
     /** The music server's picture of the artist named [name] (an exact name match from search3), as a [CoverArt] model. */

@@ -1,5 +1,8 @@
 package xyz.udesh.coffeemusic.ui.compose.theme
 
+import androidx.compose.runtime.collectAsState
+import xyz.udesh.coffeemusic.utils.CoverArt
+import xyz.udesh.coffeemusic.utils.CoverArtCache
 import android.os.Build
 import com.materialkolor.dynamicColorScheme
 import com.materialkolor.ktx.animateColorScheme
@@ -90,12 +93,16 @@ fun rememberArtworkSeed(song: Song?): Color? = rememberArtworkSeed(song?.artwork
 fun rememberArtworkSeed(data: Any?, key: Any? = null): Color? {
     val context = LocalContext.current
     var seed by remember { mutableStateOf<Color?>(null) }
-    LaunchedEffect(data, key) {
+    // After a pull to refresh, server artwork is fetched again (it may have changed under the same ID).
+    val generation by CoverArtCache.generation.collectAsState()
+    val refreshKey = if (data is CoverArt) generation else 0
+    val firstKey = remember(data) { refreshKey }
+    LaunchedEffect(data, key, refreshKey) {
         if (data == null) {
             seed = null
             return@LaunchedEffect
         }
-        val bitmap = loadBitmap(context, data, size = 128)
+        val bitmap = loadBitmap(context, data, size = 128, fresh = refreshKey != firstKey)
         seed = bitmap?.let {
             withContext(Dispatchers.Default) {
                 val palette = Palette.from(it).generate()

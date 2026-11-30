@@ -21,10 +21,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarColors
+import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import xyz.udesh.coffeemusic.ui.compose.LocalAppActions
 import xyz.udesh.coffeemusic.ui.compose.theme.LocalSection
@@ -61,9 +66,10 @@ fun TopLevelScaffold(
         content: @Composable (PaddingValues) -> Unit
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val topBarScroll = remember(scrollBehavior) { TopBarScroll(scrollBehavior.nestedScrollConnection) }
     val focus = rememberScaffoldFocus()
     Scaffold(
-            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            modifier = topBarScroll.scaffoldModifier,
             topBar = {
                 TopAppBar(
                         modifier = focus.topBar,
@@ -80,11 +86,30 @@ fun TopLevelScaffold(
                             onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } }
                         },
                         actions = { actions(); if (showSettings) SettingsButton() },
+                        colors = fadingTopAppBarColors(scrollBehavior),
                         scrollBehavior = scrollBehavior)
             },
             floatingActionButton = floatingActionButton,
-            content = { padding -> ScaffoldFocusContent(focus, padding) { content(padding) } })
+            content = { padding ->
+                CompositionLocalProvider(LocalTopBarScroll provides topBarScroll) { ScaffoldFocusContent(focus, padding) { content(padding) } }
+            })
 }
+
+/**
+ * Top app bar colours that fade (300 ms) between the plain and scrolled container colours. The bar's
+ * own animation, with the expressive motion scheme's quick effects spring, looks like a jump.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun fadingTopAppBarColors(scrollBehavior: TopAppBarScrollBehavior): TopAppBarColors {
+    val defaults = TopAppBarDefaults.topAppBarColors()
+    val scrolled by remember(scrollBehavior) { derivedStateOf { scrollBehavior.state.overlappedFraction > 0.01f } }
+    val container by animateColorAsState(if (scrolled) defaults.scrolledContainerColor else defaults.containerColor,
+            tween(TopBarFadeMs), label = "topBarColor")
+    return TopAppBarDefaults.topAppBarColors(containerColor = container, scrolledContainerColor = container)
+}
+
+private const val TopBarFadeMs = 300
 
 /** Opens Settings; the last action in every section page's top app bar. */
 @Composable

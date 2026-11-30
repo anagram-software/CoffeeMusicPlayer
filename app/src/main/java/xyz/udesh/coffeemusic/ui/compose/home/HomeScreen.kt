@@ -38,6 +38,8 @@ import xyz.udesh.coffeemusic.ui.compose.components.EmptyState
 import xyz.udesh.coffeemusic.ui.compose.components.MediaCard
 import xyz.udesh.coffeemusic.ui.compose.components.SectionHeader
 import xyz.udesh.coffeemusic.ui.compose.components.TopLevelScaffold
+import xyz.udesh.coffeemusic.ui.compose.components.RefreshBox
+import xyz.udesh.coffeemusic.ui.compose.components.RefreshButton
 import xyz.udesh.coffeemusic.ui.compose.detail.ServerNotice
 import xyz.udesh.coffeemusic.ui.compose.components.icon
 import xyz.udesh.coffeemusic.utils.artworkData
@@ -57,26 +59,38 @@ fun HomeScreen(viewModel: HomeViewModel = koinViewModel(), statsViewModel: Liste
     // On the device, the album rows come from the smart playlists, which "See all" opens.
     fun seeAll(type: Int): (() -> Unit)? = if (viewModel.isServer) null else ({ actions.openPlaylist(Playlist(type)) })
 
-    TopLevelScaffold("Home") { padding ->
+    // Pull to refresh fetches the server's sections and the ListenBrainz stats (device music updates by itself).
+    val homeRefreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val statsRefreshing by statsViewModel.refreshing.collectAsStateWithLifecycle()
+    val canRefresh = viewModel.isServer || listenStats != ListenBrainzStatsState.Hidden
+    val refresh = {
+        if (viewModel.isServer) viewModel.refresh()
+        statsViewModel.pullRefresh()
+    }
+
+    TopLevelScaffold("Home", actions = { RefreshButton(refresh, canRefresh) }) { padding ->
         val c = content
-        when {
-            c == null -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
-            // Offline (or the server is down): downloaded songs still play.
-            c.error != null -> androidx.compose.foundation.layout.Column(Modifier.padding(padding)) {
-                ServerNotice("Couldn't load: ${c.error}", viewModel::retry)
-                val downloads = Playlist(Playlist.DOWNLOADS)
-                androidx.compose.material3.ListItem(
-                        onClick = { actions.openPlaylist(downloads) },
-                        leadingContent = { Icon(downloads.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        supportingContent = { Text("Play what's saved on this device") }) { Text("Downloaded songs") }
-            }
-            c.isEmpty -> EmptyState("Your recently added and played music shows up here", Modifier.padding(padding), Icons.Default.Home)
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 16.dp)) {
-                recentSection(c.recentlyPlayed, actions, seeAll(Playlist.RECENTLY_PLAYED))
-                playlistSection(c.playlists, actions)
-                albumSection("Recently added", c.recentlyAdded, actions, seeAll(Playlist.RECENTLY_ADDED))
-                albumSection("Most played", c.mostPlayed, actions, seeAll(Playlist.MOST_PLAYED))
-                listenBrainzSection(listenStats, onRetry = { statsViewModel.refresh() })
+        RefreshBox(homeRefreshing || statsRefreshing, refresh, Modifier.fillMaxSize(), enabled = canRefresh,
+                indicatorTop = padding.calculateTopPadding()) {
+            when {
+                c == null -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
+                // Offline (or the server is down): downloaded songs still play.
+                c.error != null -> androidx.compose.foundation.layout.Column(Modifier.padding(padding)) {
+                    ServerNotice("Couldn't load: ${c.error}", viewModel::retry)
+                    val downloads = Playlist(Playlist.DOWNLOADS)
+                    androidx.compose.material3.ListItem(
+                            onClick = { actions.openPlaylist(downloads) },
+                            leadingContent = { Icon(downloads.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                            supportingContent = { Text("Play what's saved on this device") }) { Text("Downloaded songs") }
+                }
+                c.isEmpty -> EmptyState("Your recently added and played music shows up here", Modifier.padding(padding), Icons.Default.Home)
+                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 16.dp)) {
+                    recentSection(c.recentlyPlayed, actions, seeAll(Playlist.RECENTLY_PLAYED))
+                    playlistSection(c.playlists, actions)
+                    albumSection("Recently added", c.recentlyAdded, actions, seeAll(Playlist.RECENTLY_ADDED))
+                    albumSection("Most played", c.mostPlayed, actions, seeAll(Playlist.MOST_PLAYED))
+                    listenBrainzSection(listenStats, onRetry = { statsViewModel.refresh() })
+                }
             }
         }
     }

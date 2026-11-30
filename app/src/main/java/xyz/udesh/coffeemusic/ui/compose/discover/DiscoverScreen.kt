@@ -41,6 +41,8 @@ import xyz.udesh.coffeemusic.ui.compose.components.PageBottomPadding
 import xyz.udesh.coffeemusic.ui.compose.components.PageLoadingIndicator
 import xyz.udesh.coffeemusic.ui.compose.components.SectionHeader
 import xyz.udesh.coffeemusic.ui.compose.components.TopLevelScaffold
+import xyz.udesh.coffeemusic.ui.compose.components.RefreshBox
+import xyz.udesh.coffeemusic.ui.compose.components.RefreshButton
 import xyz.udesh.coffeemusic.ui.compose.components.withPageBottom
 import xyz.udesh.coffeemusic.ui.compose.detail.ServerNotice
 import org.koin.compose.koinInject
@@ -64,21 +66,26 @@ fun DiscoverScreen(viewModel: DiscoverViewModel = koinViewModel()) {
     val liked = rememberLiked()
     val recs: CoffeeRecs = koinInject()
 
-    TopLevelScaffold("Discover") { padding ->
-        when (val s = state) {
-            DiscoverState.NotSetUp -> RecsSetupPrompt(app::openSettings, modifier = Modifier.padding(padding), onHidePage = {
-                recs.setDiscoverHidden(true)
-                app.message("Discover is hidden. Turn it back on in Settings → Recommendations.")
-            })
-            DiscoverState.Loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
-            is DiscoverState.Loaded -> when {
-                s.isEmpty && s.error != null -> Box(Modifier.padding(padding)) { ServerNotice(s.error, viewModel::retry) }
-                s.isEmpty && s.preparing -> EmptyState("Coffee Recs is preparing your recommendations from your library. They show up here when they're ready.",
-                        Modifier.padding(padding), Icons.Default.Explore)
-                s.isEmpty -> EmptyState("Recommendations show up here after Coffee Recs finishes its first run", Modifier.padding(padding), Icons.Default.Explore)
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = PageBottomPadding)) {
-                    s.error?.let { error -> item(key = "error") { ServerNotice("Some recommendations didn't load: $error", viewModel::retry) } }
-                    for (section in s.sections) section(section, actions, liked, onSeeAll = { app.openDiscoverCategory(section.category) })
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val canRefresh = state !is DiscoverState.NotSetUp
+
+    TopLevelScaffold("Discover", actions = { RefreshButton(viewModel::refresh, canRefresh) }) { padding ->
+        RefreshBox(refreshing, viewModel::refresh, Modifier.fillMaxSize(), enabled = canRefresh, indicatorTop = padding.calculateTopPadding()) {
+            when (val s = state) {
+                DiscoverState.NotSetUp -> RecsSetupPrompt(app::openSettings, modifier = Modifier.padding(padding), onHidePage = {
+                    recs.setDiscoverHidden(true)
+                    app.message("Discover is hidden. Turn it back on in Settings → Recommendations.")
+                })
+                DiscoverState.Loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
+                is DiscoverState.Loaded -> when {
+                    s.isEmpty && s.error != null -> Box(Modifier.padding(padding)) { ServerNotice(s.error, viewModel::retry) }
+                    s.isEmpty && s.preparing -> EmptyState("Coffee Recs is preparing your recommendations from your library. They show up here when they're ready.",
+                            Modifier.padding(padding), Icons.Default.Explore)
+                    s.isEmpty -> EmptyState("Recommendations show up here after Coffee Recs finishes its first run", Modifier.padding(padding), Icons.Default.Explore)
+                    else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = PageBottomPadding)) {
+                        s.error?.let { error -> item(key = "error") { ServerNotice("Some recommendations didn't load: $error", viewModel::retry) } }
+                        for (section in s.sections) section(section, actions, liked, onSeeAll = { app.openDiscoverCategory(section.category) })
+                    }
                 }
             }
         }
@@ -117,33 +124,37 @@ fun DiscoverCategoryScreen(category: RecCategory) {
     val actions = rememberRecActions()
     val liked = rememberLiked()
 
-    TopLevelScaffold("Discover", pageTitle = category.title, onBack = { app.back() }) { padding ->
-        when {
-            state.items.isEmpty() && state.loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
-            state.items.isEmpty() && state.error != null -> Box(Modifier.padding(padding)) { ServerNotice(state.error!!, viewModel::loadMore) }
-            state.items.isEmpty() -> EmptyState(category.empty, Modifier.padding(padding), Icons.Default.Explore)
-            category.kind == RecKind.RELEASE -> {
-                val grid = rememberLazyGridState()
-                val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 10 } }
-                LaunchedEffect(nearEnd, state.items.size) { if (nearEnd) viewModel.loadMore() }
-                LazyVerticalGrid(GridCells.Adaptive(CardWidth), state = grid, modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
-                        contentPadding = GridPadding, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "count") { Count(state.total) }
-                    items(state.items, key = { it.mbid }) { RecReleaseCard(it, actions, it.mbid in liked, category.showDate) }
-                    listFooter(state, viewModel::loadMore)?.let { footer -> item(span = { GridItemSpan(maxLineSpan) }, key = "footer") { footer() } }
-                }
-            }
-            else -> {
-                val list = rememberLazyListState()
-                val nearEnd by remember { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 10 } }
-                LaunchedEffect(nearEnd, state.items.size) { if (nearEnd) viewModel.loadMore() }
-                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = padding.withPageBottom()) {
-                    item(key = "count") { Count(state.total, Modifier.padding(horizontal = 16.dp)) }
-                    items(state.items, key = { it.mbid }) { item: RecItem ->
-                        if (category.kind == RecKind.ARTIST) RecArtistRow(item, actions, item.mbid in liked)
-                        else RecSongRow(item, actions, item.mbid in liked, category.showDate)
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+
+    TopLevelScaffold("Discover", pageTitle = category.title, onBack = { app.back() }, actions = { RefreshButton(viewModel::refresh) }) { padding ->
+        RefreshBox(refreshing, viewModel::refresh, Modifier.fillMaxSize(), indicatorTop = padding.calculateTopPadding()) {
+            when {
+                state.items.isEmpty() && state.loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
+                state.items.isEmpty() && state.error != null -> Box(Modifier.padding(padding)) { ServerNotice(state.error!!, viewModel::loadMore) }
+                state.items.isEmpty() -> EmptyState(category.empty, Modifier.padding(padding), Icons.Default.Explore)
+                category.kind == RecKind.RELEASE -> {
+                    val grid = rememberLazyGridState()
+                    val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 10 } }
+                    LaunchedEffect(nearEnd, state.items.size) { if (nearEnd) viewModel.loadMore() }
+                    LazyVerticalGrid(GridCells.Adaptive(CardWidth), state = grid, modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                            contentPadding = GridPadding, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "count") { Count(state.total) }
+                        items(state.items, key = { it.mbid }) { RecReleaseCard(it, actions, it.mbid in liked, category.showDate) }
+                        listFooter(state, viewModel::loadMore)?.let { footer -> item(span = { GridItemSpan(maxLineSpan) }, key = "footer") { footer() } }
                     }
-                    listFooter(state, viewModel::loadMore)?.let { footer -> item(key = "footer") { footer() } }
+                }
+                else -> {
+                    val list = rememberLazyListState()
+                    val nearEnd by remember { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 10 } }
+                    LaunchedEffect(nearEnd, state.items.size) { if (nearEnd) viewModel.loadMore() }
+                    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = padding.withPageBottom()) {
+                        item(key = "count") { Count(state.total, Modifier.padding(horizontal = 16.dp)) }
+                        items(state.items, key = { it.mbid }) { item: RecItem ->
+                            if (category.kind == RecKind.ARTIST) RecArtistRow(item, actions, item.mbid in liked)
+                            else RecSongRow(item, actions, item.mbid in liked, category.showDate)
+                        }
+                        listFooter(state, viewModel::loadMore)?.let { footer -> item(key = "footer") { footer() } }
+                    }
                 }
             }
         }

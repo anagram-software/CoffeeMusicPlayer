@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import xyz.udesh.coffeemusic.data.subsonic.isExternal
@@ -245,6 +247,23 @@ class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
     suspend fun checkSongInLibrary(item: RecItem) {
         if (item.subsonicId != null || item.mbid in _songsInLibrary.value) return
         songCheck.withPermit { runCatching { resolveSong(item) } }
+    }
+
+    /**
+     * Pull to refresh: forgets the server matches found this session, looks the shown [songs] up again
+     * (their library icons stay until then) and loads the likes again.
+     */
+    suspend fun refreshSession(songs: List<RecItem>) = coroutineScope {
+        listOf<HashMap<String, *>>(artistCache, albumCache, songCache).forEach { synchronized(it) { it.clear() } }
+        launch {
+            feedbackLock.withLock {
+                val api = api.value ?: return@withLock
+                runCatching { api.feedback() }.onSuccess { list -> _feedback.value = list.associate { it.mbid to it.action } }
+            }
+        }
+        songs.filter { it.subsonicId == null }.distinctBy { it.mbid }.forEach { item ->
+            launch { songCheck.withPermit { runCatching { resolveSong(item) } } }
+        }
     }
 
     /** Each search through Octo-Fiesta also queries the provider, so lookups are remembered (for the session). */

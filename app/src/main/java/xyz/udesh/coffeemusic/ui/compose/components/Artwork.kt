@@ -16,8 +16,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,9 +60,16 @@ import xyz.udesh.coffeemusic.utils.CoverArt
  */
 @Composable
 fun ArtworkImage(model: Any?, fallback: ImageVector, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.small) {
-    var loaded by remember(model) { mutableStateOf(false) }
+    // A pull to refresh (a new generation while this is on screen) loads server artwork again, showing
+    // its cached picture meanwhile. Artwork composed after the refresh (scrolled to) uses the cache as usual.
+    val generation by CoverArtCache.generation.collectAsState()
+    val firstGeneration = remember(model) { generation }
+    val refreshKey = if (model is CoverArt) generation else 0
+    var loaded by remember(model, refreshKey) { mutableStateOf(false) }
     val context = LocalContext.current
-    val requests = remember(model) { (model as? CoverArt)?.let { coverArtRequests(context, it) } }
+    val requests = remember(model, refreshKey) {
+        (model as? CoverArt)?.let { coverArtRequests(context, it, refresh = generation != firstGeneration) }
+    }
     Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
         if (!loaded) {
             Icon(fallback, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -69,31 +78,35 @@ fun ArtworkImage(model: Any?, fallback: ImageVector, modifier: Modifier = Modifi
                 AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         }
-        AsyncImage(
-                model = requests?.current ?: model,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                onSuccess = {
-                    loaded = true
-                    if (requests?.revalidating == true) CoverArtCache.markRevalidated(model as CoverArt)
-                },
-                onError = {
-                    loaded = false
-                    if (requests?.revalidating == true) CoverArtCache.markRevalidated(model as CoverArt)
-                },
-                modifier = Modifier.fillMaxSize())
+        // A new painter on refresh: Coil keeps the loaded image and doesn't start the new request otherwise.
+        key(refreshKey) {
+            AsyncImage(
+                    model = requests?.current ?: model,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    onSuccess = {
+                        loaded = true
+                        if (requests?.revalidating == true) CoverArtCache.markRevalidated(model as CoverArt)
+                    },
+                    onError = {
+                        loaded = false
+                        if (requests?.revalidating == true) CoverArtCache.markRevalidated(model as CoverArt)
+                    },
+                    modifier = Modifier.fillMaxSize())
+        }
     }
 }
 
 /**
- * [current] loads [data] (from the server first when it [CoverArtCache.needsRevalidation]);
- * [cached] is the newest picture of the item on disk, shown under it until it loads (null when
- * [current] is already in memory, so it shows at once).
+ * [current] loads [data] (from the server first when it [CoverArtCache.needsRevalidation], or on a pull
+ * to [refresh]); [cached] is the newest picture of the item on disk, shown under it until it loads (null
+ * when [current] is already in memory, so it shows at once). On a refresh [cached] is the picture just
+ * shown, from memory or disk.
  */
 private class CoverArtRequests(val current: ImageRequest, val cached: ImageRequest?, val revalidating: Boolean)
 
-private fun coverArtRequests(context: Context, data: CoverArt): CoverArtRequests {
-    val revalidating = CoverArtCache.needsRevalidation(data)
+private fun coverArtRequests(context: Context, data: CoverArt, refresh: Boolean = false): CoverArtRequests {
+    val revalidating = refresh || CoverArtCache.needsRevalidation(data)
     val current = ImageRequest.Builder(context).data(data)
             .apply {
                 if (revalidating) {
@@ -102,6 +115,14 @@ private fun coverArtRequests(context: Context, data: CoverArt): CoverArtRequests
                 }
             }
             .build()
+    if (refresh) {
+        val shown = ImageRequest.Builder(context).data(data)
+                .memoryCachePolicy(CachePolicy.READ_ONLY)
+                .diskCachePolicy(CachePolicy.READ_ONLY)
+                .networkCachePolicy(CachePolicy.DISABLED)
+                .build()
+        return CoverArtRequests(current, shown, revalidating = true)
+    }
     val inMemory = SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(CoverArtCache.key(data))) != null
     val cached = if (inMemory && !revalidating) null else ImageRequest.Builder(context).data(data)
             .diskCacheKey(CoverArtCache.latestKey(data))

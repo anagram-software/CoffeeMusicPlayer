@@ -77,6 +77,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
+import xyz.udesh.coffeemusic.ui.compose.components.Refresher
+import xyz.udesh.coffeemusic.ui.compose.components.RefreshBox
+import xyz.udesh.coffeemusic.ui.compose.components.RefreshButton
+import xyz.udesh.coffeemusic.ui.compose.detail.PlaylistsViewModel
 import org.koin.compose.viewmodel.koinViewModel
 import xyz.udesh.coffeemusic.ui.compose.playlists.PlaylistsTab
 import xyz.udesh.coffeemusic.ui.compose.components.SortSettings
@@ -139,6 +144,18 @@ class ServerPager<T>(
         _state.value = PagedState()
         loadMore()
     }
+
+    /** Pull to refresh: loads the first page again, keeping the loaded items on screen until it arrives. */
+    suspend fun refresh() {
+        job?.cancelAndJoin()
+        try {
+            val page = load(0)
+            offset = page.size
+            _state.value = PagedState(items = appendNew(emptyList(), page, key), endReached = page.size < pageSize)
+        } catch (e: SubsonicException) {
+            _state.update { it.copy(loading = false, error = e.message) }
+        }
+    }
 }
 
 /** [items] followed by the items of [page] whose [key] isn't already there (nor earlier in [page]). */
@@ -192,6 +209,27 @@ class ServerLibraryViewModel(private val subsonic: SubsonicRepository) : ViewMod
         _genres.value = try { LoadState(subsonic.genres()) } catch (e: SubsonicException) { LoadState(error = e.message) }
     }
 
+    private val refresher = Refresher(viewModelScope)
+    /** A pull to refresh is running. */
+    val refreshing: StateFlow<Boolean> = refresher.refreshing
+
+    /** Fetches a category's list again (pull to refresh), keeping it on screen meanwhile. */
+    fun refresh(category: LibraryCategory) = refresher.refreshWith {
+        when (category) {
+            LibraryCategory.SONGS -> songs.refresh()
+            LibraryCategory.ALBUMS -> albums.refresh()
+            LibraryCategory.ARTISTS -> {
+                artistsJob?.cancelAndJoin()
+                _artists.value = try { LoadState(subsonic.artists()) } catch (e: SubsonicException) { LoadState(error = e.message) }
+            }
+            LibraryCategory.GENRES -> {
+                genresJob?.cancelAndJoin()
+                _genres.value = try { LoadState(subsonic.genres()) } catch (e: SubsonicException) { LoadState(error = e.message) }
+            }
+            LibraryCategory.PLAYLISTS -> {} // PlaylistsViewModel's
+        }
+    }
+
     /** A random selection from the whole server library (shuffling only the loaded page would be lopsided). */
     suspend fun randomSongs(): List<Song> = try { subsonic.randomSongs() } catch (e: SubsonicException) { emptyList() }
 }
@@ -199,7 +237,12 @@ class ServerLibraryViewModel(private val subsonic: SubsonicRepository) : ViewMod
 /** A Library category page when the music source is the server: only its list loads. */
 @Composable
 fun ServerLibraryCategory(category: LibraryCategory, viewModel: ServerLibraryViewModel = koinViewModel()) {
+    // Pull to refresh: the Playlists page's list belongs to its own ViewModel (the one PlaylistsTab gets).
+    val playlistsViewModel: PlaylistsViewModel? = if (category == LibraryCategory.PLAYLISTS) koinViewModel() else null
+    val refreshing by (playlistsViewModel?.refreshing ?: viewModel.refreshing).collectAsStateWithLifecycle()
+    val refresh: () -> Unit = { if (playlistsViewModel != null) playlistsViewModel.refresh() else viewModel.refresh(category) }
     LibraryCategoryScaffold(category, actions = {
+        RefreshButton(refresh)
         when (category) {
             LibraryCategory.ALBUMS -> ServerAlbumSortMenu(viewModel)
             LibraryCategory.ARTISTS -> ServerArtistSortMenu()
@@ -207,7 +250,7 @@ fun ServerLibraryCategory(category: LibraryCategory, viewModel: ServerLibraryVie
             else -> {}
         }
     }) { padding ->
-        Box(Modifier.padding(padding)) {
+        RefreshBox(refreshing, refresh, Modifier.padding(padding).fillMaxSize()) {
             when (category) {
                 LibraryCategory.PLAYLISTS -> PlaylistsTab()
                 LibraryCategory.ALBUMS -> ServerAlbumsTab(viewModel)
