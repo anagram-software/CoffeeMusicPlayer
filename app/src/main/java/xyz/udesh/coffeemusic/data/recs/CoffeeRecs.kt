@@ -7,6 +7,9 @@ import xyz.udesh.coffeemusic.model.Album
 import xyz.udesh.coffeemusic.model.Artist
 import xyz.udesh.coffeemusic.model.Song
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -15,6 +18,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import xyz.udesh.coffeemusic.data.subsonic.isExternal
 import kotlinx.coroutines.sync.withLock
+import xyz.udesh.coffeemusic.data.subsonic.SubsonicAccount
+import xyz.udesh.coffeemusic.utils.ProcessLifecycleScope
 
 /** How a category's items are shown. */
 enum class RecKind { ARTIST, RELEASE, SONG }
@@ -54,17 +59,21 @@ fun hiddenBy(item: RecItem, mbids: Set<String>): Boolean =
         item.mbid in mbids || item.artistCredit.orEmpty().any { it.mbid != null && it.mbid in mbids }
 
 /**
- * Coffee Recs: its address and API key (in the `recs` prefs file, excluded from backup), the
- * lists, likes and dismissals, and finding recommended items on the music server.
- * Recommendations only make sense with the server source, whose library the service reads.
+ * Coffee Recs: whether it's on and its address (in the `recs` prefs file, excluded from backup),
+ * the lists, likes and dismissals, and finding recommended items on the music server.
+ * Recommendations only make sense with the server source, whose library the service reads: it
+ * signs in with the music server account (no key of its own), so it's off until the user turns it on.
  */
 class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private val _api = MutableStateFlow(buildApi())
-    /** Null until an address and key are set. */
-    val api: StateFlow<RecsApi?> = _api.asStateFlow()
+    private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, false))
+    private val _url = MutableStateFlow(prefs.getString(KEY_URL, null) ?: DEFAULT_URL)
+
+    /** Signed in as the music server's user; null while turned off, signed out or without an address. */
+    val api: StateFlow<RecsApi?> = combine(_enabled, _url, subsonic.account) { enabled, url, account -> buildApi(enabled, url, account) }
+            .stateIn(ProcessLifecycleScope, SharingStarted.Eagerly, buildApi(_enabled.value, _url.value, subsonic.account.value))
 
     private val _discoverHidden = MutableStateFlow(prefs.getBoolean(KEY_HIDDEN, false))
     /** The user turned the Discover page off (for those who don't use Coffee Recs); Settings turns it back on. */
@@ -75,33 +84,37 @@ class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
         _discoverHidden.value = hidden
     }
 
-    val url: String get() = prefs.getString(KEY_URL, null) ?: DEFAULT_URL
-    val hasKey: Boolean get() = !prefs.getString(KEY_KEY, null).isNullOrBlank()
+    val url: String get() = _url.value
 
-    private fun buildApi(): RecsApi? {
-        val key = prefs.getString(KEY_KEY, null)?.trim().orEmpty()
-        val url = RecsApi.normaliseUrl(url)
-        return if (key.isEmpty() || url.isEmpty()) null else RecsApi(url, key)
+    /** The music server user Coffee Recs signs in as, or null when signed out. */
+    val username: String? get() = subsonic.account.value?.credentials?.username
+
+    private fun buildApi(enabled: Boolean, url: String, account: SubsonicAccount?): RecsApi? {
+        val normalised = RecsApi.normaliseUrl(url)
+        return if (!enabled || normalised.isEmpty() || account == null) null else RecsApi(normalised, account.credentials)
     }
 
-    /** Checks the address and key with the service, then saves them. Throws [RecsException]. */
-    suspend fun connect(url: String, key: String): RecsStatus {
+    /**
+     * Signs in to the service at [url] with the music server account (which it checks with its
+     * own Navidrome), then turns recommendations on. Throws [RecsException].
+     */
+    suspend fun connect(url: String): RecsStatus {
         val normalised = RecsApi.normaliseUrl(url)
         if (normalised.isEmpty()) throw RecsException(0, "Enter the Coffee Recs address")
-        if (key.isBlank()) throw RecsException(401, "Enter the API key")
-        val api = RecsApi(normalised, key.trim())
-        val status = api.status()
-        prefs.edit(commit = true) { putString(KEY_URL, normalised); putString(KEY_KEY, key.trim()) }
+        val account = subsonic.account.value ?: throw RecsException(0, "Sign in to your music server first")
+        val status = RecsApi(normalised, account.credentials).status()
+        prefs.edit { putString(KEY_URL, normalised); putBoolean(KEY_ENABLED, true) }
         reset()
-        _api.value = api
+        _url.value = normalised
+        _enabled.value = true
         return status
     }
 
-    /** Forgets the key (the address stays, for reconnecting). */
+    /** Turns recommendations off, so nothing is sent to the service (the address stays, for reconnecting). */
     fun disconnect() {
-        prefs.edit { remove(KEY_KEY) }
+        prefs.edit { putBoolean(KEY_ENABLED, false) }
         reset()
-        _api.value = null
+        _enabled.value = false
     }
 
     private fun reset() {
@@ -127,7 +140,7 @@ class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
     /** Loads the likes once (failures are ignored; it's retried next time). */
     suspend fun ensureFeedbackLoaded() = feedbackLock.withLock {
         if (_feedback.value != null) return@withLock
-        val api = _api.value ?: return@withLock
+        val api = api.value ?: return@withLock
         runCatching { api.feedback() }.onSuccess { list -> _feedback.value = list.associate { it.mbid to it.action } }
     }
 
@@ -151,7 +164,7 @@ class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
     }
 
     private suspend fun send(item: RecItem, action: String) {
-        val api = _api.value ?: throw RecsException(0, "Coffee Recs isn't set up")
+        val api = api.value ?: throw RecsException(0, "Coffee Recs isn't set up")
         val stored = api.sendFeedback(item, action)
         _feedback.update { old ->
             val rest = old.orEmpty() - item.mbid - stored
@@ -188,8 +201,11 @@ class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
 
     // ---- Lists ----
 
+    /** Your sign-in and whether your lists are ready. */
+    suspend fun status(): RecsStatus = (api.value ?: throw RecsException(0, "Coffee Recs isn't set up")).status()
+
     suspend fun page(category: RecCategory, offset: Int, limit: Int): RecPage {
-        val api = _api.value ?: throw RecsException(0, "Coffee Recs isn't set up")
+        val api = api.value ?: throw RecsException(0, "Coffee Recs isn't set up")
         return api.page(category.path, category.params, offset, limit)
     }
 
@@ -242,7 +258,7 @@ class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
     companion object {
         private const val PREFS = "recs"
         private const val KEY_URL = "url"
-        private const val KEY_KEY = "key"
+        private const val KEY_ENABLED = "enabled"
         private const val KEY_HIDDEN = "discover_hidden"
         private const val KEY_ADDED_LIBRARY = "added_library"
         private const val KEY_ADDED_PLAYLISTS = "added_playlists"

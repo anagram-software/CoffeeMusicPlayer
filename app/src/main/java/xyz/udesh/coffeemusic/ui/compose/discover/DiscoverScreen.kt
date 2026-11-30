@@ -73,6 +73,8 @@ fun DiscoverScreen(viewModel: DiscoverViewModel = koinViewModel()) {
             DiscoverState.Loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { PageLoadingIndicator() }
             is DiscoverState.Loaded -> when {
                 s.isEmpty && s.error != null -> Box(Modifier.padding(padding)) { ServerNotice(s.error, viewModel::retry) }
+                s.isEmpty && s.preparing -> EmptyState("Coffee Recs is preparing your recommendations from your library. They show up here when they're ready.",
+                        Modifier.padding(padding), Icons.Default.Explore)
                 s.isEmpty -> EmptyState("Recommendations show up here after Coffee Recs finishes its first run", Modifier.padding(padding), Icons.Default.Explore)
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = PageBottomPadding)) {
                     s.error?.let { error -> item(key = "error") { ServerNotice("Some recommendations didn't load: $error", viewModel::retry) } }

@@ -46,7 +46,7 @@ class ListenBrainzAccount(context: Context) {
         val valid = (response["valid"] as? JsonPrimitive)?.booleanOrNull == true
         val name = (response["user_name"] as? JsonPrimitive)?.contentOrNull
         if (!valid || name.isNullOrEmpty()) throw MetaBrainzException(401, "ListenBrainz didn't accept this token")
-        prefs.edit(commit = true) { putString(KEY_TOKEN, trimmed); putString(KEY_NAME, name) }
+        prefs.edit { putString(KEY_TOKEN, trimmed); putString(KEY_NAME, name) }
         _user.value = ListenBrainzUser(name)
     }
 

@@ -2,6 +2,7 @@ package xyz.udesh.coffeemusic.data.recs
 
 import xyz.udesh.coffeemusic.data.metabrainz.MetaBrainz
 import xyz.udesh.coffeemusic.data.remote.Http
+import xyz.udesh.coffeemusic.data.subsonic.SubsonicCredentials
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
@@ -20,7 +21,10 @@ import java.io.IOException
 
 /*
  * Coffee Recs (~/Projects/coffee-recs): the recommendation service that matches the music
- * server's library with MusicBrainz. REST under /api/v1 with one static bearer key. Its API is a
+ * server's library with MusicBrainz. REST under /api/v1. Every request signs in as the signed-in
+ * music server user with the same Subsonic parameters the app sends to the server (u, t =
+ * md5(password + salt), s; never the password); the service checks them against its own
+ * Navidrome, so it must be the same server, and each user gets their own lists. Its API is a
  * contract shared with the web player (lib/recs/client.ts there), so these DTOs only read it.
  */
 
@@ -85,18 +89,51 @@ private data class FeedbackResult(val mbid: String, val action: String)
 
 /** The parts of GET /status the app shows. */
 @Serializable
-data class RecsStatus(val version: String = "", val running: Boolean = false, val library: RecsLibraryStatus = RecsLibraryStatus())
+data class RecsStatus(
+        val version: String = "",
+        val running: Boolean = false,
+        /** Your library, as matched to MusicBrainz. */
+        val library: RecsLibraryStatus = RecsLibraryStatus(),
+        val user: RecsUser = RecsUser(),
+        /** Users whose lists are being recomputed right now (yours, if you're in it). */
+        val updating: List<String> = emptyList(),
+) {
+    /** Your lists are being recomputed (after feedback, or the first sign-in). */
+    val isUpdatingYou: Boolean get() = !user.isReady || user.username in updating
+}
+
+/** `user` in GET /status (and GET /me): who the service signed you in as. */
+@Serializable
+data class RecsUser(
+        /** Lower-cased. */
+        val username: String = "",
+        @SerialName("display_name") val displayName: String = "",
+        @SerialName("is_admin") val isAdmin: Boolean = false,
+        /** "ready" (lists computed), "syncing" (signed in, first lists on the way) or "waiting_for_login". */
+        val state: String = STATE_READY,
+        @SerialName("scored_at") val scoredAt: String? = null,
+) {
+    val isReady: Boolean get() = state == STATE_READY
+    val name: String get() = displayName.ifBlank { username }
+
+    companion object {
+        const val STATE_READY = "ready"
+    }
+}
 
 @Serializable
 data class RecsLibraryStatus(val artists: Int = 0, val albums: Int = 0, val confirmed: Int = 0)
 
 /** A Coffee Recs error: [status] is the HTTP status (0 for network or parse failures). */
 class RecsException(val status: Int, message: String) : Exception(message) {
-    val isAuthError get() = status == 401 || status == 403
+    /** The service couldn't confirm the sign-in with its Navidrome (wrong server, or it refused). */
+    val isAuthError get() = status == 401
 }
 
-/** Calls to one Coffee Recs instance. Main-safe; throws [RecsException]. */
-class RecsApi(val baseUrl: String, private val key: String) {
+/** Calls to one Coffee Recs instance, signed in as [credentials]' user. Main-safe; throws [RecsException]. */
+class RecsApi(val baseUrl: String, private val credentials: SubsonicCredentials) {
+
+    val username: String get() = credentials.username
 
     suspend fun page(path: String, params: List<Pair<String, String>>, offset: Int, limit: Int): RecPage =
             get(path, params + listOf("offset" to "$offset", "limit" to "$limit"), RecPage.serializer())
@@ -115,18 +152,25 @@ class RecsApi(val baseUrl: String, private val key: String) {
     private suspend fun <T> get(path: String, params: List<Pair<String, String>>, serializer: KSerializer<T>): T =
             execute(Request.Builder().url(url(path, params)), serializer)
 
-    private fun url(path: String, params: List<Pair<String, String>>) =
-            ("$baseUrl/api/v1$path").toHttpUrlOrNull()?.newBuilder()?.apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }?.build()
-                    ?: throw RecsException(0, "The Coffee Recs address isn't valid")
+    /** Carries the Subsonic token: treat it as sensitive, like a stream URL. */
+    internal fun url(path: String, params: List<Pair<String, String>>) =
+            ("$baseUrl/api/v1$path").toHttpUrlOrNull()?.newBuilder()?.apply {
+                params.forEach { (k, v) -> addQueryParameter(k, v) }
+                addQueryParameter("u", credentials.username)
+                addQueryParameter("t", credentials.token)
+                addQueryParameter("s", credentials.salt)
+            }?.build() ?: throw RecsException(0, "The Coffee Recs address isn't valid")
 
     private suspend fun <T> execute(builder: Request.Builder, serializer: KSerializer<T>): T = withContext(Dispatchers.IO) {
-        builder.header("Authorization", "Bearer $key").header("User-Agent", MetaBrainz.USER_AGENT)
+        builder.header("User-Agent", MetaBrainz.USER_AGENT)
         val (code, body) = try {
             Http.client.newCall(builder.build()).execute().use { it.code to it.body.string() }
         } catch (e: IOException) {
             throw RecsException(0, "Couldn't reach Coffee Recs")
         }
-        if (code == 401 || code == 403) throw RecsException(code, "Coffee Recs didn't accept the API key")
+        if (code == 401) throw RecsException(code, "Coffee Recs couldn't confirm your sign-in. It checks it with its own Navidrome server, " +
+                "which must be the music server you're signed in to.")
+        if (code == 403) throw RecsException(code, "Only the Coffee Recs admin can do that")
         if (code !in 200..299) {
             val detail = runCatching { (json.parseToJsonElement(body).jsonObject["detail"] as? JsonPrimitive)?.contentOrNull }.getOrNull()
             throw RecsException(code, detail?.let { "Coffee Recs: $it" } ?: "Coffee Recs returned HTTP $code")

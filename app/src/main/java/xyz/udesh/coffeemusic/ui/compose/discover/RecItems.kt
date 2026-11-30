@@ -379,7 +379,7 @@ fun RecsSetupPrompt(onOpenSettings: () -> Unit, onHidePage: () -> Unit, modifier
                 modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
         Text("Discover new music", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text("Artists, albums, new releases and songs picked from your library by Coffee Recs, a recommendation service built on " +
-                "MusicBrainz. Add its address and API key in Settings to start.",
+                "MusicBrainz. It signs in with your music server login: turn it on in Settings to start.",
                 textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = onOpenSettings, shapes = ButtonDefaults.shapes()) { Text("Set up recommendations") }
         TextButton(onClick = onHidePage, shapes = ButtonDefaults.shapes()) { Text("Dismiss Discover page") }

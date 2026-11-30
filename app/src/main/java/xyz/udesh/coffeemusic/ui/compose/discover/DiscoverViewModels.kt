@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,11 +32,14 @@ import kotlinx.coroutines.launch
 data class DiscoverSection(val category: RecCategory, val items: List<RecItem>, val total: Int, val error: String? = null)
 
 sealed interface DiscoverState {
-    /** No Coffee Recs address and key yet. */
+    /** Coffee Recs is off, or has no address. */
     data object NotSetUp : DiscoverState
     data object Loading : DiscoverState
-    /** [sections] in page order, without dismissed items; [error]: some (or all) sections failed. */
-    data class Loaded(val sections: List<DiscoverSection>, val error: String?) : DiscoverState {
+    /**
+     * [sections] in page order, without dismissed items; [error]: some (or all) sections failed.
+     * [preparing]: the service is syncing this user's library for their first lists (the page reloads when they're ready).
+     */
+    data class Loaded(val sections: List<DiscoverSection>, val error: String?, val preparing: Boolean = false) : DiscoverState {
         val isEmpty get() = sections.all { it.items.isEmpty() }
     }
 }
@@ -49,30 +53,47 @@ class DiscoverViewModel(private val recs: CoffeeRecs) : ViewModel() {
 
     val state: StateFlow<DiscoverState> = combine(recs.api, reload) { api, _ -> api }.flatMapLatest { api ->
         if (api == null) flowOf(DiscoverState.NotSetUp)
-        else flow<List<DiscoverSection>?> {
+        else flow<Pair<List<DiscoverSection>, Boolean>?> {
             emit(null)
             recs.ensureFeedbackLoaded()
-            val sections = coroutineScope {
-                RecCategory.entries.map { category ->
-                    async {
-                        try {
-                            val page = recs.page(category, offset = 0, limit = sectionSize(category))
-                            DiscoverSection(category, page.items, page.total)
-                        } catch (e: RecsException) {
-                            DiscoverSection(category, emptyList(), 0, e.message ?: "Couldn't load")
-                        }
-                    }
-                }.awaitAll()
+            val (sections, ready) = coroutineScope {
+                val ready = async { isReady() }
+                loadSections() to ready.await()
             }
-            emit(sections)
+            emit(sections to (ready == false))
+            if (ready == false) {
+                // A first sign-in: the service syncs and scores this user's library in the background.
+                while (isReady() != true) delay(PREPARING_POLL_MS)
+                emit(loadSections() to false)
+            }
         }.combine(recs.dismissed) { loaded, dismissed ->
             if (loaded == null) DiscoverState.Loading
             else {
-                val sections = loaded.map { s -> s.copy(items = s.items.filterNot { hiddenBy(it, dismissed) }) }
-                DiscoverState.Loaded(sections, sections.firstNotNullOfOrNull { it.error })
+                val sections = loaded.first.map { s -> s.copy(items = s.items.filterNot { hiddenBy(it, dismissed) }) }
+                DiscoverState.Loaded(sections, sections.firstNotNullOfOrNull { it.error }, preparing = loaded.second)
             }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DiscoverState.Loading)
+
+    private suspend fun loadSections() = coroutineScope {
+        RecCategory.entries.map { category ->
+            async {
+                try {
+                    val page = recs.page(category, offset = 0, limit = sectionSize(category))
+                    DiscoverSection(category, page.items, page.total)
+                } catch (e: RecsException) {
+                    DiscoverSection(category, emptyList(), 0, e.message ?: "Couldn't load")
+                }
+            }
+        }.awaitAll()
+    }
+
+    /** Whether this user's lists have been computed; null if the service can't say right now. */
+    private suspend fun isReady(): Boolean? = try {
+        recs.status().user.isReady
+    } catch (e: RecsException) {
+        null
+    }
 
     private fun sectionSize(category: RecCategory) = if (category.kind == RecKind.SONG) SONG_ROWS else CARDS
 
@@ -81,6 +102,7 @@ class DiscoverViewModel(private val recs: CoffeeRecs) : ViewModel() {
         const val CARDS = 15
         /** Song rows on the page (songs are a list, not a row of cards). */
         const val SONG_ROWS = 5
+        private const val PREPARING_POLL_MS = 5_000L
     }
 }
 
