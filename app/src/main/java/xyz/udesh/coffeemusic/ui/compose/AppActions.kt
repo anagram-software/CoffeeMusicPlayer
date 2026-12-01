@@ -17,8 +17,10 @@ import xyz.udesh.coffeemusic.data.MediaRepository
 import xyz.udesh.coffeemusic.data.download.DownloadRepository
 import xyz.udesh.coffeemusic.data.subsonic.SubsonicException
 import xyz.udesh.coffeemusic.data.subsonic.externalProvider
+import xyz.udesh.coffeemusic.data.subsonic.isExternal
 import xyz.udesh.coffeemusic.ui.compose.library.LibraryCategory
 import xyz.udesh.coffeemusic.utils.PlaylistPlays
+import xyz.udesh.coffeemusic.utils.ProcessLifecycleScope
 import xyz.udesh.coffeemusic.ui.compose.navigation.LibraryCategoryRoute
 import xyz.udesh.coffeemusic.ui.compose.navigation.DiscoverCategoryRoute
 import xyz.udesh.coffeemusic.data.recs.RecCategory
@@ -53,7 +55,9 @@ sealed interface OptionsTarget {
      * [extras]: page-specific actions, shown as the menu's last group (an artist's image, for example).
      */
     data class ForCollection(val title: String, val songs: List<Song>, val playlist: Playlist? = null,
-                             val extras: List<OptionsExtra> = emptyList(), val fromPlaylistPage: Boolean = false) : OptionsTarget
+                             val extras: List<OptionsExtra> = emptyList(), val fromPlaylistPage: Boolean = false,
+                             /** A server album's ID: "Add to library" for its provider songs goes through it. */
+                             val albumId: String? = null) : OptionsTarget
     /** A menu of its own actions, in groups (for items that aren't songs, such as recommendations). */
     data class Custom(val groups: List<List<OptionsExtra>>) : OptionsTarget
 }
@@ -196,7 +200,7 @@ class AppActions(
         val provider = externalProvider(missing.first().remoteId) ?: "the streaming service"
         message("Adding \"$title\": downloading ${songCount(missing.size)} from $provider")
     }
-    fun albumOptions(album: Album) = showMenu { OptionsTarget.ForCollection(album.title, albumSongs(album)) }
+    fun albumOptions(album: Album) = showMenu { OptionsTarget.ForCollection(album.title, albumSongs(album), albumId = album.remoteId) }
     fun artistOptions(artist: Artist) = showMenu { OptionsTarget.ForCollection(artist.name, artistSongs(artist)) }
     fun genreOptions(genre: Genre) = showMenu {
         OptionsTarget.ForCollection(genre.name, if (genre.remote) subsonic.genreSongs(genre.name) else mediaRepository.loadGenreSongs(genre.id))
@@ -228,8 +232,11 @@ class AppActions(
     private suspend fun artistSongs(artist: Artist): List<Song> =
             artist.remoteId?.let { subsonic.artistSongs(it) } ?: mediaRepository.loadArtistSongs(artist.id)
 
-    /** Runs [block], reporting music server failures as a message instead of crashing. */
-    private fun launch(block: suspend () -> Unit) = scope.launch {
+    /**
+     * Runs [block], reporting music server failures as a message instead of crashing. [longRunning]
+     * work (waiting for the server to download provider songs) outlives the screen.
+     */
+    private fun launch(longRunning: Boolean = false, block: suspend () -> Unit) = (if (longRunning) ProcessLifecycleScope else scope).launch {
         try {
             block()
         } catch (e: SubsonicException) {
@@ -243,8 +250,8 @@ class AppActions(
     }
     /** The playing song as a story image, to save or share (from the full player). */
     fun shareStory(song: Song) { dialog = AppDialog.ShareStory(song) }
-    fun collectionOptions(title: String, songs: List<Song>, extras: List<OptionsExtra> = emptyList()) {
-        menu = OptionsMenu(OptionsTarget.ForCollection(title, songs, extras = extras), menuAnchor)
+    fun collectionOptions(title: String, songs: List<Song>, extras: List<OptionsExtra> = emptyList(), albumId: String? = null) {
+        menu = OptionsMenu(OptionsTarget.ForCollection(title, songs, extras = extras, albumId = albumId), menuAnchor)
     }
     fun customOptions(groups: List<List<OptionsExtra>>) { menu = OptionsMenu(OptionsTarget.Custom(groups), menuAnchor) }
     /** Options for the open playlist page (deleting the playlist goes back). */
@@ -317,24 +324,59 @@ class AppActions(
 
     // Playlist edits. Device playlists hold device songs, server playlists hold server songs
     // (with one music source at a time, songs from the other kind only show up by accident).
-    fun createPlaylist(name: String, songs: List<Song>, onServer: Boolean = false, onAdded: ((String) -> Unit)? = null) = launch {
+    fun createPlaylist(name: String, songs: List<Song>, onServer: Boolean = false, onAdded: ((String) -> Unit)? = null) {
         val usable = songs.filter { it.isRemote == onServer }
-        if (onServer) subsonic.createPlaylist(name, usable.mapNotNull { it.remoteId })
-        else {
-            val id = mediaRepository.addPlaylist(name)
-            if (usable.isNotEmpty()) mediaRepository.addToPlaylist(id, usable)
+        launch(longRunning = usable.any { it.isExternal }) {
+            var failed = 0
+            if (onServer) {
+                announceProviderDownloads(name, usable)
+                failed = subsonic.createPlaylist(name, usable.mapNotNull { it.remoteId }).failed.size
+            } else {
+                val id = mediaRepository.addPlaylist(name)
+                if (usable.isNotEmpty()) mediaRepository.addToPlaylist(id, usable)
+            }
+            if (usable.size > failed) onAdded?.invoke(name)
+            message(skippedNote(if (songs.isEmpty()) "Created $name" else "Added to $name", songs.size - usable.size + failed))
         }
-        if (usable.isNotEmpty()) onAdded?.invoke(name)
-        message(skippedNote(if (songs.isEmpty()) "Created $name" else "Added to $name", songs.size - usable.size))
     }
 
-    fun addSongsToPlaylist(playlist: Playlist, songs: List<Song>, onAdded: ((String) -> Unit)? = null) = launch {
+    fun addSongsToPlaylist(playlist: Playlist, songs: List<Song>, onAdded: ((String) -> Unit)? = null) {
         val remote = playlist.remoteId
         val usable = songs.filter { it.isRemote == (remote != null) }
-        if (remote != null) subsonic.addToPlaylist(remote, usable.mapNotNull { it.remoteId })
-        else mediaRepository.addToPlaylist(playlist.id, usable)
-        if (usable.isNotEmpty()) onAdded?.invoke(playlist.title)
-        message(skippedNote("Added to ${playlist.title}", songs.size - usable.size))
+        launch(longRunning = usable.any { it.isExternal }) {
+            var skipped = songs.size - usable.size
+            if (remote != null) {
+                announceProviderDownloads(playlist.title, usable)
+                skipped += subsonic.addToPlaylist(remote, usable.mapNotNull { it.remoteId }).failed.size
+            } else mediaRepository.addToPlaylist(playlist.id, usable)
+            if (usable.isNotEmpty()) onAdded?.invoke(playlist.title)
+            message(skippedNote("Added to ${playlist.title}", skipped))
+        }
+    }
+
+    /**
+     * Provider songs (Octo-Fiesta) are downloaded into the library before the server adds them to a
+     * playlist, which takes a while: says so up front.
+     */
+    private fun announceProviderDownloads(playlistTitle: String, songs: List<Song>) {
+        val external = songs.filter { it.isExternal }
+        if (external.isEmpty()) return
+        val provider = externalProvider(external.first().remoteId) ?: "the streaming service"
+        val what = if (external.size == 1) "“${external[0].title}”" else songCount(external.size)
+        message("Adding to $playlistTitle once $what downloaded from $provider")
+    }
+
+    /**
+     * Has the server (Octo-Fiesta) download streaming-provider songs into the library: an album's
+     * through its provider album when [albumId] is given (see SubsonicRepository.addAlbumToLibrary).
+     */
+    fun addToLibrary(title: String, songs: List<Song>, albumId: String? = null) = launch {
+        val missing = songs.filter { it.isExternal }
+        if (missing.isEmpty()) return@launch message("“$title” is already in your library")
+        if (albumId != null) subsonic.addAlbumToLibrary(albumId, missing) else subsonic.addSongsToLibrary(missing)
+        val provider = externalProvider(missing.first().remoteId) ?: "the streaming service"
+        message(if (songs.size == 1) "Adding “$title” to your library. It'll appear once the server has downloaded it from $provider."
+                else "Adding “$title”: downloading ${songCount(missing.size)} from $provider")
     }
 
     private fun skippedNote(text: String, skipped: Int) = when (skipped) {

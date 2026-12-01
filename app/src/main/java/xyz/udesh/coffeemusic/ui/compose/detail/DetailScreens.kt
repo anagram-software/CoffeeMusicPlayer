@@ -384,10 +384,10 @@ private fun PlayButtons(songs: List<Song>) {
 
 /** Overflow button opening the collection options menu (play next, queue, add to playlist...). */
 @Composable
-private fun CollectionMenuButton(title: String, songs: List<Song>) {
+private fun CollectionMenuButton(title: String, songs: List<Song>, albumId: String? = null) {
     val actions = LocalAppActions.current
     val anchor = rememberOptionsAnchor()
-    IconButton(onClick = anchor.open { actions.collectionOptions(title, songs) }, enabled = songs.isNotEmpty(), modifier = anchor.modifier) {
+    IconButton(onClick = anchor.open { actions.collectionOptions(title, songs, albumId = albumId) }, enabled = songs.isNotEmpty(), modifier = anchor.modifier) {
         Icon(Icons.Default.MoreVert, contentDescription = "More options")
     }
 }
@@ -446,7 +446,7 @@ private fun AlbumDetailContent(viewModel: AlbumDetailViewModel, artwork: Any, al
     HeaderScaffold(title, listState, actions = {
         if (remoteId != null) DownloadButton(songs.orEmpty())
         SortMenu(SortSettings.albumSongs.group(SongSortOptions, sort))
-        CollectionMenuButton(title, songs.orEmpty())
+        CollectionMenuButton(title, songs.orEmpty(), albumId = remoteId)
     }, refreshing = refreshing, onRefresh = if (remoteId != null) viewModel::refresh else null) { padding ->
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
             item(key = "header") {

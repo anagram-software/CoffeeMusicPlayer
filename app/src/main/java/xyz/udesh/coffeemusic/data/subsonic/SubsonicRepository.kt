@@ -52,6 +52,9 @@ data class ServerAlbumDetails(val tracks: AlbumTracks, val genre: String?, val y
 /** A server artist page's albums, and the artist's current cover art ID. */
 data class ServerArtistDetails(val albums: List<Album>, val coverArt: String?)
 
+/** Songs added to a playlist, and the IDs that couldn't be (a provider song that failed to download). */
+data class PlaylistAddResult(val added: Int, val failed: List<String>)
+
 data class ServerSearchResults(val songs: List<Song>, val albums: List<Album>, val artists: List<Artist>)
 
 /** Album list orders offered by getAlbumList2. */
@@ -379,15 +382,72 @@ class SubsonicRepository(context: Context) {
     suspend fun playlistSongs(playlistId: String): List<Song> =
             client().get("getPlaylist", "playlist", SubPlaylist.serializer(), listOf("id" to playlistId)).entry.toSongs()
 
-    suspend fun createPlaylist(name: String, songIds: List<String>) {
-        client().call("createPlaylist", listOf("name" to name) + songIds.map { "songId" to it })
-        playlistsVersion.value++
+    /*
+     * Adding songs to playlists, working around Octo-Fiesta (as in the web player's playlistSongs.ts).
+     * Octo-Fiesta handles updatePlaylist itself: it resolves provider song IDs (downloading the song
+     * and waiting for the library scan, which can take a while) but joins repeated `songIdToAdd`
+     * parameters into one comma-separated value that Navidrome reads as one unknown ID, so behind the
+     * proxy songs go one per call. createPlaylist is relayed untouched, leaving provider IDs
+     * unresolved, so a playlist with provider songs is created empty and filled through updatePlaylist.
+     */
+
+    /** True when adds must go one per call: the server is behind Octo-Fiesta, or the songs include provider ones. */
+    private fun needsOneByOne(songIds: List<String>): Boolean =
+            OCTO_FIESTA_EXTENSION in _account.value?.extensions.orEmpty() || songIds.any(::isExternalId)
+
+    /** Creates a playlist with the songs, in order; returns how many songs went in. */
+    suspend fun createPlaylist(name: String, songIds: List<String>, onProgress: (index: Int) -> Unit = {}): PlaylistAddResult {
+        try {
+            if (!needsOneByOne(songIds)) {
+                client().call("createPlaylist", listOf("name" to name) + songIds.map { "songId" to it })
+                return PlaylistAddResult(songIds.size, emptyList())
+            }
+            val created = client().get("createPlaylist", "playlist", SubPlaylist.serializer(), listOf("name" to name))
+            // The playlist exists now: report partial failures rather than losing it.
+            return try {
+                appendSongs(created.id, songIds, onProgress)
+            } catch (e: SubsonicException) {
+                if (e.isAuthError) throw e
+                PlaylistAddResult(0, songIds)
+            }
+        } finally {
+            playlistsVersion.value++
+        }
     }
 
-    suspend fun addToPlaylist(playlistId: String, songIds: List<String>) {
-        if (songIds.isEmpty()) return
-        client().call("updatePlaylist", listOf("playlistId" to playlistId) + songIds.map { "songIdToAdd" to it })
-        playlistsVersion.value++
+    /** Appends songs to a playlist, in order; provider songs are downloaded into the library first (see above). */
+    suspend fun addToPlaylist(playlistId: String, songIds: List<String>, onProgress: (index: Int) -> Unit = {}): PlaylistAddResult {
+        if (songIds.isEmpty()) return PlaylistAddResult(0, emptyList())
+        try {
+            return appendSongs(playlistId, songIds, onProgress)
+        } finally {
+            playlistsVersion.value++
+        }
+    }
+
+    /** One call when possible, else one per song, carrying on past failures (auth errors still throw). */
+    private suspend fun appendSongs(playlistId: String, songIds: List<String>, onProgress: (index: Int) -> Unit): PlaylistAddResult {
+        if (songIds.isEmpty()) return PlaylistAddResult(0, emptyList())
+        if (!needsOneByOne(songIds)) {
+            client().call("updatePlaylist", listOf("playlistId" to playlistId) + songIds.map { "songIdToAdd" to it })
+            return PlaylistAddResult(songIds.size, emptyList())
+        }
+        val failed = mutableListOf<String>()
+        songIds.forEachIndexed { i, id ->
+            onProgress(i)
+            try {
+                // A provider song is downloaded and scanned before the server answers.
+                client().call("updatePlaylist", listOf("playlistId" to playlistId, "songIdToAdd" to id),
+                        readTimeoutSeconds = if (isExternalId(id)) EXTERNAL_ADD_TIMEOUT_S else null)
+            } catch (e: SubsonicException) {
+                if (e.isAuthError) throw e
+                failed += id
+            }
+        }
+        if (failed.size == songIds.size) {
+            throw SubsonicException(0, "Couldn't add ${if (songIds.size == 1) "the song" else "any of the songs"} to the playlist")
+        }
+        return PlaylistAddResult(songIds.size - failed.size, failed)
     }
 
     suspend fun removeFromPlaylist(playlistId: String, index: Int) {
@@ -450,6 +510,10 @@ class SubsonicRepository(context: Context) {
         const val PREFS = "subsonic"
         const val PAGE_SIZE = 200
         private const val KEY_ACCOUNT = "account"
+        /** The OpenSubsonic extension Octo-Fiesta announces. */
+        private const val OCTO_FIESTA_EXTENSION = "octoFiesta"
+        /** How long adding a provider song to a playlist may take: Octo-Fiesta downloads and scans it first. */
+        private const val EXTERNAL_ADD_TIMEOUT_S = 300L
         private const val KEY_MAX_BITRATE = "max_bitrate"
         private const val KEY_FORMAT = "stream_format"
         private const val KEY_SCROBBLE = "scrobble"

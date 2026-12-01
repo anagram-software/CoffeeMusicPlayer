@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RemoveCircleOutline
@@ -59,6 +60,7 @@ import xyz.udesh.coffeemusic.data.download.DownloadRepository
 import xyz.udesh.coffeemusic.data.download.DownloadStatus
 import xyz.udesh.coffeemusic.data.download.downloadSummary
 import xyz.udesh.coffeemusic.data.subsonic.SubsonicRepository
+import xyz.udesh.coffeemusic.data.subsonic.isExternal
 import xyz.udesh.coffeemusic.model.Playlist
 import xyz.udesh.coffeemusic.model.Song
 import xyz.udesh.coffeemusic.ui.compose.AppActions
@@ -199,17 +201,20 @@ private fun songActions(target: OptionsTarget.ForSong, actions: AppActions): Lis
                     MenuAction(Icons.Default.SkipNext, "Play next") { actions.queue(songs, next = true) },
                     MenuAction(QueueIcon, "Add to queue") { actions.queue(songs, next = false) }),
             listOfNotNull(
-                    // Not offering the playlist the song is opened from.
+                    // Not offering the playlist the song is opened from. Not for streaming-provider songs
+                    // (Octo-Fiesta), which must be added to the library first.
                     MenuAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist") {
                         actions.addToPlaylist(songs, target.playlist?.takeIf { it.type == Playlist.USER }?.id)
-                    },
+                    }.takeIf { !song.isExternal },
                     target.playlist?.takeIf { !it.readonly }?.let { playlist ->
                         MenuAction(Icons.Default.RemoveCircleOutline, "Remove from ${playlist.title}") { actions.removeFromPlaylist(playlist, song) }
                     },
                     if (favorite) MenuAction(Icons.Default.Favorite, "Remove from favorites") { actions.toggleFavorite(song) }
                     else MenuAction(Icons.Default.FavoriteBorder, "Add to favorites") { actions.toggleFavorite(song) },
+                    // Streaming-provider songs (Octo-Fiesta) can't be downloaded until the server has them.
+                    if (song.isExternal) MenuAction(Icons.Default.LibraryAdd, "Add to library") { actions.addToLibrary(song.title, songs) }
                     // Offline listening, for server songs.
-                    if (!song.isRemote) null else when (downloads[song.remoteId]?.status) {
+                    else if (!song.isRemote) null else when (downloads[song.remoteId]?.status) {
                         DownloadStatus.DONE -> MenuAction(Icons.Default.DownloadDone, "Remove download") { actions.removeDownloads(songs) }
                         DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING ->
                             MenuAction(Icons.Default.Close, "Stop download") { actions.removeDownloads(songs) }
@@ -233,18 +238,23 @@ private fun songActions(target: OptionsTarget.ForSong, actions: AppActions): Lis
 private fun collectionActions(target: OptionsTarget.ForCollection, actions: AppActions): List<List<MenuAction>> {
     val songs = target.songs
     val downloads by koinInject<DownloadRepository>().downloads.collectAsStateWithLifecycle()
-    val summary = downloadSummary(songs, downloads)
+    // Streaming-provider songs (Octo-Fiesta) get added to the library instead of downloaded.
+    val (external, downloadable) = songs.partition { it.isExternal }
+    val summary = downloadSummary(downloadable, downloads)
     return listOf(
             listOf(
                     MenuAction(Icons.Default.PlayArrow, "Play") { actions.play(songs) },
                     MenuAction(Icons.Default.SkipNext, "Play next") { actions.queue(songs, next = true) },
                     MenuAction(QueueIcon, "Add to queue") { actions.queue(songs, next = false) }),
             listOfNotNull(
-                    MenuAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist") { actions.addToPlaylist(songs, target.playlist?.takeIf { it.type == Playlist.USER }?.id) },
+                    MenuAction(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist") { actions.addToPlaylist(songs, target.playlist?.takeIf { it.type == Playlist.USER }?.id) }
+                            .takeIf { external.isEmpty() },
                     MenuAction(Icons.Default.FavoriteBorder, "Add to favorites") { actions.addToFavorites(songs) },
-                    MenuAction(Icons.Default.Download, "Download") { actions.download(songs) }
+                    MenuAction(Icons.Default.LibraryAdd, "Add to library") { actions.addToLibrary(target.title, songs, target.albumId) }
+                            .takeIf { external.isNotEmpty() },
+                    MenuAction(Icons.Default.Download, "Download") { actions.download(downloadable) }
                             .takeIf { summary.total > 0 && summary.done + summary.active < summary.total },
-                    MenuAction(Icons.Default.DownloadDone, "Remove downloads") { actions.removeDownloads(songs) }
+                    MenuAction(Icons.Default.DownloadDone, "Remove downloads") { actions.removeDownloads(downloadable) }
                             .takeIf { summary.done + summary.active > 0 }),
             target.playlist?.takeIf { !it.readonly }?.let { playlist ->
                 listOf(

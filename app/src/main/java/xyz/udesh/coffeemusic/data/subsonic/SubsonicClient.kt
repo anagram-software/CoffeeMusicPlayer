@@ -16,6 +16,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
 
 /**
  * What the app keeps after signing in: never the password, only a random salt and
@@ -74,11 +75,15 @@ class SubsonicClient(val credentials: SubsonicCredentials, private val http: () 
         return builder.build()
     }
 
-    /** Calls [method] and returns the `subsonic-response` object. */
-    suspend fun call(method: String, params: List<Pair<String, Any?>> = emptyList()): JsonObject = withContext(Dispatchers.IO) {
+    /**
+     * Calls [method] and returns the `subsonic-response` object. [readTimeoutSeconds] overrides the
+     * usual read timeout, for calls the server takes long to answer.
+     */
+    suspend fun call(method: String, params: List<Pair<String, Any?>> = emptyList(), readTimeoutSeconds: Long? = null): JsonObject = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url(method, params)).build()
+        val client = http().let { c -> if (readTimeoutSeconds == null) c else c.newBuilder().readTimeout(readTimeoutSeconds, TimeUnit.SECONDS).build() }
         val body = try {
-            http().newCall(request).execute().use { response ->
+            client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw SubsonicException(response.code, "Server responded with HTTP ${response.code}")
                 response.body.string()
             }

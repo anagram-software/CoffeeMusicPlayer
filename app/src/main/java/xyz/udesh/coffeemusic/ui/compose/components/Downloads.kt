@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.udesh.coffeemusic.data.download.DownloadRepository
+import xyz.udesh.coffeemusic.data.subsonic.isExternal
 import xyz.udesh.coffeemusic.data.download.DownloadStatus
 import xyz.udesh.coffeemusic.data.download.downloadSummary
 import xyz.udesh.coffeemusic.model.Song
@@ -38,8 +39,10 @@ val LocalDownloadedIds = compositionLocalOf { emptySet<String>() }
  * offers turning auto-download on or off, or removing the downloads.
  */
 @Composable
-fun DownloadButton(songs: List<Song>, title: String? = null, autoKey: String? = null) {
-    if (songs.none { it.isRemote }) return
+fun DownloadButton(allSongs: List<Song>, title: String? = null, autoKey: String? = null) {
+    // Streaming-provider songs (Octo-Fiesta) are added to the library instead.
+    val songs = remember(allSongs) { allSongs.filter { it.isRemote && !it.isExternal } }
+    if (songs.isEmpty()) return
     val repository: DownloadRepository = koinInject()
     val actions = LocalAppActions.current
     val downloads by repository.downloads.collectAsStateWithLifecycle()

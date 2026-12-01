@@ -23,6 +23,7 @@ import coil3.request.ImageRequest
 import xyz.udesh.coffeemusic.data.subsonic.ServerSong
 import xyz.udesh.coffeemusic.data.subsonic.SubsonicException
 import xyz.udesh.coffeemusic.data.subsonic.SubsonicRepository
+import xyz.udesh.coffeemusic.data.subsonic.isExternalId
 import xyz.udesh.coffeemusic.data.subsonic.toServerSong
 import xyz.udesh.coffeemusic.data.subsonic.toSong
 import xyz.udesh.coffeemusic.model.Playlist
@@ -213,7 +214,8 @@ class DownloadRepository(private val context: Context, private val subsonic: Sub
     fun download(songs: List<Song>): Int {
         var started = 0
         for (song in songs.distinctBy { it.remoteId }) {
-            val remoteId = song.remoteId ?: continue
+            // Provider songs (Octo-Fiesta) aren't on the server yet; streaming one would only make it download.
+            val remoteId = song.remoteId?.takeIf { !isExternalId(it) } ?: continue
             val existing = _downloads.value[remoteId]
             if (existing != null && existing.status != DownloadStatus.FAILED) continue
             val url = subsonic.streamUrl(remoteId) ?: continue

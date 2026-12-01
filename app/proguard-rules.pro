@@ -12,3 +12,7 @@
 -dontwarn java.awt.**
 -dontwarn javax.imageio.**
 -dontwarn javax.swing.**
+
+# WorkManager (Glance widget sessions) creates input mergers reflectively; keep their constructors
+# even if a dependency drags in an old work-runtime whose rules keep only the classes.
+-keepclassmembers class * extends androidx.work.InputMerger { public <init>(); }

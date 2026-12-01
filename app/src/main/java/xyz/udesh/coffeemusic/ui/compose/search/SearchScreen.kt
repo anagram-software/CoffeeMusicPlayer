@@ -1,5 +1,14 @@
 package xyz.udesh.coffeemusic.ui.compose.search
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import xyz.udesh.coffeemusic.ui.compose.components.RefreshBox
 import xyz.udesh.coffeemusic.ui.compose.components.RefreshButton
 import xyz.udesh.coffeemusic.ui.compose.components.rememberScaffoldFocus
@@ -73,6 +82,8 @@ fun SearchScreen(viewModel: SearchViewModel = koinViewModel()) {
     val canRefresh = viewModel.isServer && query.isNotBlank()
 
     val focus = rememberScaffoldFocus()
+    val focusManager = LocalFocusManager.current
+    var fieldFocused by remember { mutableStateOf(false) }
     Scaffold(topBar = {
         TopAppBar(
                 modifier = focus.topBar,
@@ -90,7 +101,7 @@ fun SearchScreen(viewModel: SearchViewModel = koinViewModel()) {
                             colors = TextFieldDefaults.colors(
                                     focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
-                            modifier = Modifier.fillMaxWidth())
+                            modifier = Modifier.fillMaxWidth().onFocusChanged { fieldFocused = it.isFocused })
                 })
     }) { padding ->
         val r = results
@@ -99,7 +110,16 @@ fun SearchScreen(viewModel: SearchViewModel = koinViewModel()) {
             r.error != null -> Text(r.error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(padding).padding(16.dp))
             query.isNotBlank() && r.isEmpty -> EmptyState("No results for \"$query\"", Modifier.padding(padding), Icons.Default.Search)
             else -> ScaffoldFocusContent(focus, padding) {
-                RefreshBox(refreshing, viewModel::refresh, Modifier.fillMaxSize(), enabled = canRefresh, indicatorTop = padding.calculateTopPadding()) {
+                // Touching the results leaves the search field: otherwise it keeps focus, and when a menu
+                // or dialog opened from a result closes, the field takes the window's focus back and
+                // brings up the keyboard. (Observes, never consumes, the touch.)
+                val leaveField = Modifier.pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        if (fieldFocused) focusManager.clearFocus()
+                    }
+                }
+                RefreshBox(refreshing, viewModel::refresh, Modifier.fillMaxSize().then(leaveField), enabled = canRefresh, indicatorTop = padding.calculateTopPadding()) {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
                         results(r.artists, r.albums, r.songs, currentId, actions)
                     }
