@@ -4,6 +4,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.ui.text.style.TextAlign
@@ -329,7 +334,11 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                                 if (rail && railBalanced) Spacer(Modifier.height(RailMiniPlayerHeight))
                             }
                         }) {
-                    Column(Modifier.fillMaxSize()) {
+                    // A bottom bar covers the system navigation area, so pages (their Scaffolds) mustn't pad for it again.
+                    val bottomBar = suiteType == NavigationSuiteType.NavigationBar || suiteType == NavigationSuiteType.ShortNavigationBarCompact ||
+                            suiteType == NavigationSuiteType.ShortNavigationBarMedium
+                    Column(Modifier.fillMaxSize().then(if (bottomBar)
+                        Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier)) {
                         Box(Modifier.weight(1f)) { SectionTheme(section) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                             NavHost(navController, startDestination = HomeRoute,
                                     enterTransition = transitions.enter, exitTransition = transitions.exit,

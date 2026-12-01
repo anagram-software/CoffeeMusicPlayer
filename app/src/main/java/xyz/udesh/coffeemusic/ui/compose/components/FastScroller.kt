@@ -243,8 +243,8 @@ private val ThumbHeight = 48.dp
 private val TouchWidth = 24.dp
 private const val HideDelayMs = 1500L
 
-/** Keeps the marker within a grid's visible area (clear of [GridPadding]'s top and bottom). */
-fun Modifier.gridScrollerPadding(): Modifier = padding(top = 12.dp, bottom = 12.dp + PageBottomPadding)
+/** The marker's track in a grid: the same small margin at both ends, down to the bottom of the page. */
+fun Modifier.gridScrollerPadding(): Modifier = padding(vertical = 12.dp)
 
-/** Keeps the marker clear of a list's bottom padding ([PageBottomPadding]). */
-fun Modifier.listScrollerPadding(): Modifier = padding(top = 4.dp, bottom = PageBottomPadding)
+/** The marker's track in a list: the same small margin at both ends, down to the bottom of the page. */
+fun Modifier.listScrollerPadding(): Modifier = padding(vertical = 4.dp)
