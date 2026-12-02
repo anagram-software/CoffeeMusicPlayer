@@ -3,6 +3,8 @@ package xyz.udesh.coffeemusic.ui.compose.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -130,25 +132,49 @@ fun MusicSourceSettings() {
                 confirmButton = { TextButton(onClick = { dialog = null; switcher.change() }) { Text("Change") } },
                 dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
         "bitrate" -> ChoiceDialog("Streaming quality", bitRates.map { it to if (it == 0) "No limit" else "$it kbps" }, bitRate,
-                onDismiss = { dialog = null }) { bitRate = it; subsonic.maxBitRate = it }
+                onDismiss = { dialog = null }, description = "Estimates are for a ${EstimateTrackMinutes}-minute song.",
+                supporting = ::trackDataEstimate) { bitRate = it; subsonic.maxBitRate = it }
         "format" -> ChoiceDialog("Streaming format", formats, format, onDismiss = { dialog = null }) { format = it; subsonic.streamFormat = it }
     }
 }
 
+/** The song length data estimates are for. */
+internal const val EstimateTrackMinutes = 4
+
+/**
+ * Roughly how much data one song takes at a max bit rate of [kbps], for an [EstimateTrackMinutes]-minute
+ * song. A limit caps the bit rate (the server transcodes only songs above it), so it's an upper bound.
+ * Null for no limit (0): the original files, whose size depends on their format.
+ */
+internal fun trackDataEstimate(kbps: Int): String? {
+    if (kbps <= 0) return null
+    // Whole megabytes, rounded up (in integers: a Double would make an exact 12 MB 12.000000000000002, then 13).
+    val bytes = kbps.toLong() * 1000 / 8 * EstimateTrackMinutes * 60
+    val megabytes = (bytes + 999_999) / 1_000_000
+    return "Up to about $megabytes MB per song"
+}
+
 @Composable
-private fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, selected: T, onDismiss: () -> Unit, onSelect: (T) -> Unit) {
+private fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, selected: T, onDismiss: () -> Unit,
+                             description: String? = null, supporting: ((T) -> String?)? = null, onSelect: (T) -> Unit) {
     AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text(title) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    description?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 8.dp))
+                    }
                     options.forEach { (value, label) ->
                         // The selectable ListItem (radio semantics), on the dialog's own surface.
                         ListItem(
                                 selected = value == selected,
                                 onClick = { onDismiss(); onSelect(value) },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent, selectedContainerColor = Color.Transparent),
-                                leadingContent = { RadioButton(selected = value == selected, onClick = null) }) { Text(label) }
+                                leadingContent = { RadioButton(selected = value == selected, onClick = null) },
+                                // The selected row would otherwise show it in the headline colour.
+                                supportingContent = supporting?.invoke(value)?.let { { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) } }) { Text(label) }
                     }
                 }
             },
