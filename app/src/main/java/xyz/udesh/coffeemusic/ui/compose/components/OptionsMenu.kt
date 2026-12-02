@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.DropdownMenuPopupPositionProvider
+import androidx.compose.material3.MenuAnchorPosition
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
@@ -46,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,7 +57,12 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.udesh.coffeemusic.data.DataRepository
 import xyz.udesh.coffeemusic.data.download.DownloadRepository
@@ -143,14 +152,18 @@ fun OptionsMenuHost(actions: AppActions) {
                 .offset { IntOffset((anchor.left - hostOrigin.x).roundToInt(), (anchor.top - hostOrigin.y).roundToInt()) }
                 .size(with(density) { anchor.width.toDp() }, with(density) { anchor.height.toDp() })) {
             val dismiss = { actions.menu = null }
-            DropdownMenuPopup(expanded = actions.menu != null, onDismissRequest = dismiss) {
+            val positions = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below)
+            val shadowPx = with(density) { MenuShadowRoom.roundToPx() }
+            val padded = remember(positions, shadowPx) { ShadowRoomPositionProvider(positions, shadowPx) }
+            DropdownMenuPopup(expanded = actions.menu != null, onDismissRequest = dismiss, popupPositionProvider = padded) {
                 val groups = when (val target = menu.target) {
                     is OptionsTarget.ForSong -> songActions(target, actions)
                     is OptionsTarget.ForCollection -> collectionActions(target, actions)
                     is OptionsTarget.Custom -> target.groups.map { group -> group.map { MenuAction(it.icon, it.label, onClick = it.onClick) } }
                 }.filter { it.isNotEmpty() }
-                // Long menus scroll on short screens.
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                // Long menus scroll on short screens. The scroll clips to its bounds, so it leaves room
+                // around the groups for their shadows (the popup is placed as if it weren't there).
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(MenuShadowRoom)) {
                     groups.forEachIndexed { g, group ->
                         if (g > 0) Spacer(Modifier.height(MenuDefaults.GroupSpacing))
                         DropdownMenuGroup(shapes = MenuDefaults.groupShape(g, groups.size)) {
@@ -170,6 +183,35 @@ fun OptionsMenuHost(actions: AppActions) {
                 }
             }
         }
+    }
+}
+
+/** Room left around the menu groups for their shadows (level 2 elevation), clipped otherwise. */
+private val MenuShadowRoom: Dp = 8.dp
+
+/**
+ * Places a popup whose content has [room] px of transparent padding on every side as [delegate]
+ * would place the content without it, so the visible menu keeps its usual position and margins.
+ */
+private class ShadowRoomPositionProvider(
+        private val delegate: DropdownMenuPopupPositionProvider,
+        private val room: Int,
+) : DropdownMenuPopupPositionProvider {
+    private var size = IntSize.Zero
+
+    override val transformOrigin: TransformOrigin
+        get() {
+            val origin = delegate.transformOrigin
+            if (size.width <= 2 * room || size.height <= 2 * room) return origin
+            return TransformOrigin(
+                    (origin.pivotFractionX * (size.width - 2 * room) + room) / size.width,
+                    (origin.pivotFractionY * (size.height - 2 * room) + room) / size.height)
+        }
+
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        size = popupContentSize
+        val inner = IntSize((popupContentSize.width - 2 * room).coerceAtLeast(0), (popupContentSize.height - 2 * room).coerceAtLeast(0))
+        return delegate.calculatePosition(anchorBounds, windowSize, layoutDirection, inner) - IntOffset(room, room)
     }
 }
 
