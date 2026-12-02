@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -151,6 +152,8 @@ fun MediaCard(
     CompositionLocalProvider(LocalRippleThemeConfiguration provides NoFocusRing) {
     Card(modifier.then(anchor.modifier)
             .then(if (focused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            // The ripple and hover layers are drawn by this modifier, outside the Card's own clip.
+            .clip(shape)
             .combinedClickable(interactionSource = interactions, indication = ripple(),
                     onClick = onClick, onLongClick = anchor.openAtTouch(onLongClick)),
             shape = shape,
