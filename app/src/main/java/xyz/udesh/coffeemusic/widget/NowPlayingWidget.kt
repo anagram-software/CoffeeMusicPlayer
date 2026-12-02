@@ -37,9 +37,9 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.actionSendBroadcast
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.components.CircleIconButton
+import androidx.glance.layout.Alignment.Companion.CenterVertically
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -62,6 +62,13 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaButtonReceiver
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionToken
+import android.os.Bundle
+import android.util.Log
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.withTimeoutOrNull
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
 import com.materialkolor.dynamiccolor.ColorSpec
@@ -141,12 +148,8 @@ private fun WidgetContent(context: Context, state: WidgetState) {
         if (artwork != null) {
             Image(ImageProvider(artwork), contentDescription = null, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
         } else {
-            // No artwork: the accent, with the app's icon where it doesn't meet the text (none in the bar).
-            Box(GlanceModifier.fillMaxSize().background(GlanceTheme.colors.primaryContainer).padding(16.dp),
-                    contentAlignment = if (large) Alignment.TopEnd else Alignment.Center) {
-                if (large || !wide) Image(ImageProvider(R.drawable.ic_music_play), contentDescription = null,
-                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimaryContainer), modifier = GlanceModifier.size(40.dp))
-            }
+            // No artwork: the accent (the logo is in the corner anyway).
+            Box(GlanceModifier.fillMaxSize().background(GlanceTheme.colors.primaryContainer)) {}
         }
         Image(ImageProvider(if (wide && !large) R.drawable.widget_scrim_bar else R.drawable.widget_scrim), contentDescription = null,
                 contentScale = ContentScale.FillBounds, colorFilter = ColorFilter.tint(GlanceTheme.colors.surface),
@@ -162,7 +165,9 @@ private fun WidgetContent(context: Context, state: WidgetState) {
 /** 4×2 and up: title and artist, the progress with times, and the transport, over the artwork. */
 @Composable
 private fun LargeLayout(context: Context, state: WidgetState) {
-    Column(GlanceModifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.Bottom) {
+    Column(GlanceModifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Logo(withName = true)
+        Spacer(GlanceModifier.defaultWeight())
         SongText(state, titleSize = 17)
         Spacer(GlanceModifier.height(10.dp))
         Progress(state)
@@ -199,8 +204,11 @@ private fun BarLayout(context: Context, state: WidgetState) {
 @Composable
 private fun SmallLayout(context: Context, state: WidgetState) {
     Column(GlanceModifier.fillMaxSize()) {
-        Box(GlanceModifier.fillMaxWidth().defaultWeight().padding(10.dp), contentAlignment = Alignment.BottomEnd) {
-            PlayButton(context, state, 48.dp)
+        Column(GlanceModifier.fillMaxWidth().defaultWeight().padding(12.dp)) {
+            Logo(withName = false)
+            Box(GlanceModifier.fillMaxWidth().defaultWeight(), contentAlignment = Alignment.BottomEnd) {
+                PlayButton(state, 48.dp)
+            }
         }
         if (state.song != null) Progress(state, thin = true)
     }
@@ -229,21 +237,44 @@ private fun Transport(context: Context, state: WidgetState, playSize: androidx.c
             onClick = transport(WidgetTransport.PREVIOUS), backgroundColor = null,
             contentColor = GlanceTheme.colors.onSurface)
     Spacer(GlanceModifier.width(4.dp))
-    PlayButton(context, state, playSize)
+    PlayButton(state, playSize)
     Spacer(GlanceModifier.width(4.dp))
     CircleIconButton(ImageProvider(R.drawable.widget_ic_skip_next), contentDescription = "Next",
             onClick = transport(WidgetTransport.NEXT), backgroundColor = null,
             contentColor = GlanceTheme.colors.onSurface)
 }
 
+/** The app's logo in the theme's accent: its glyph, and the "Coffee" name when [withName] (as in the player). */
 @Composable
-private fun PlayButton(context: Context, state: WidgetState, size: androidx.compose.ui.unit.Dp) {
-    CircleIconButton(ImageProvider(if (state.isPlaying) R.drawable.widget_ic_pause else R.drawable.widget_ic_play),
-            contentDescription = if (state.isPlaying) "Pause" else "Play",
-            onClick = if (state.serviceRunning) transport(WidgetTransport.PLAY_PAUSE)
-                    else actionSendBroadcast(mediaKeyIntent(context, KeyEvent.KEYCODE_MEDIA_PLAY)), modifier = GlanceModifier.size(size),
-            backgroundColor = GlanceTheme.colors.primary, contentColor = GlanceTheme.colors.onPrimary)
+private fun Logo(withName: Boolean) {
+    Row(verticalAlignment = CenterVertically) {
+        Image(ImageProvider(R.drawable.ic_music_play), contentDescription = if (withName) null else "Coffee",
+                colorFilter = ColorFilter.tint(GlanceTheme.colors.primary), modifier = GlanceModifier.size(20.dp))
+        if (withName) {
+            Spacer(GlanceModifier.width(5.dp))
+            Text("Coffee", maxLines = 1, style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 15.sp, fontWeight = FontWeight.Medium))
+        }
+    }
 }
+
+/**
+ * Play/pause as a filled circle. Not Glance's CircleIconButton, whose icon stays small in a big button:
+ * the icon here scales with the button ([PlayIconScale]).
+ */
+@Composable
+private fun PlayButton(state: WidgetState, size: androidx.compose.ui.unit.Dp) {
+    Box(GlanceModifier.size(size)
+            .background(ImageProvider(R.drawable.widget_circle), colorFilter = ColorFilter.tint(GlanceTheme.colors.primary))
+            .clickable(transport(WidgetTransport.PLAY_PAUSE), rippleOverride = R.drawable.widget_circle_ripple),
+            contentAlignment = Alignment.Center) {
+        Image(ImageProvider(if (state.isPlaying) R.drawable.widget_ic_pause else R.drawable.widget_ic_play),
+                contentDescription = if (state.isPlaying) "Pause" else "Play",
+                colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimary), modifier = GlanceModifier.size(size * PlayIconScale))
+    }
+}
+
+/** The play/pause icon's size as a share of its button's. */
+private const val PlayIconScale = 0.55f
 
 @Composable
 private fun smallText() = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp)
@@ -259,16 +290,45 @@ private val TransportKey = ActionParameters.Key<String>("transport")
 
 /**
  * Media3's MediaButtonReceiver only passes on play (it would otherwise start the service without a
- * notification), so the buttons go straight to the running service; with no service, play goes
- * through the receiver, which starts it and resumes the saved queue.
+ * notification), so the buttons go straight to the running service, which restores the saved queue
+ * first if nothing is queued. With no service, play goes through the receiver, which starts it and
+ * resumes the saved queue; previous and next connect a controller (which starts the service) and send
+ * it [PlaybackService.WIDGET_TRANSPORT], which restores the saved queue, paused, and skips. The session
+ * answers once that's done, so the controller can let go.
  */
 class TransportAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val action = parameters[TransportKey]?.let { runCatching { WidgetTransport.valueOf(it) }.getOrNull() } ?: return
         withContext(Dispatchers.Main) {
             val service = PlaybackService.running
-            if (service != null) service.widgetTransport(action)
-            else if (action == WidgetTransport.PLAY_PAUSE) context.sendBroadcast(mediaKeyIntent(context, KeyEvent.KEYCODE_MEDIA_PLAY))
+            when {
+                service != null -> service.widgetTransport(action)
+                action == WidgetTransport.PLAY_PAUSE -> context.sendBroadcast(mediaKeyIntent(context, KeyEvent.KEYCODE_MEDIA_PLAY))
+                else -> sendToStoppedService(context, action)
+            }
+        }
+    }
+
+    /** Main thread (MediaController). */
+    private suspend fun sendToStoppedService(receiverContext: Context, action: WidgetTransport) {
+        // Callbacks run with the receiver's context, which may not bind to services.
+        val context = receiverContext.applicationContext
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val controller = try {
+            MediaController.Builder(context, token)
+                    .setConnectionHints(Bundle().apply { putBoolean(PlaybackService.WIDGET_TRANSPORT, true) })
+                    .buildAsync().await()
+        } catch (e: Exception) {
+            Log.w("TransportAction", "Couldn't connect to the playback service", e)
+            return
+        }
+        try {
+            val args = Bundle().apply { putString(PlaybackService.WIDGET_TRANSPORT_ACTION, action.name) }
+            withTimeoutOrNull(10_000) {
+                controller.sendCustomCommand(SessionCommand(PlaybackService.WIDGET_TRANSPORT, Bundle.EMPTY), args).await()
+            }
+        } finally {
+            controller.release()
         }
     }
 }

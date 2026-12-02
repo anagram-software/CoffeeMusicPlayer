@@ -33,8 +33,6 @@ data class WidgetSong(
 data class WidgetState(
         val song: WidgetSong? = null,
         val isPlaying: Boolean = false,
-        /** The playback service is running: the buttons act on it directly (else play starts it). */
-        val serviceRunning: Boolean = false,
         val positionMs: Long = 0,
         /** The artwork, decoded for the widget, and its seed colour (both null while loading or without artwork). */
         val artwork: Bitmap? = null,
@@ -63,8 +61,7 @@ object WidgetData {
         val previous = _state.value
         val artworkChanged = song?.artworkUri != previous.song?.artworkUri
         _state.update {
-            it.copy(song = song, isPlaying = isPlaying, positionMs = positionMs, serviceRunning = true,
-                    artwork = if (artworkChanged) null else it.artwork, seed = if (artworkChanged) null else it.seed)
+            it.copy(song = song, isPlaying = isPlaying, positionMs = positionMs, artwork = if (artworkChanged) null else it.artwork, seed = if (artworkChanged) null else it.seed)
         }
         scope.launch {
             if (song != previous.song) save(app, song)
@@ -74,10 +71,10 @@ object WidgetData {
         }
     }
 
-    /** Called when the playback service stops: the song stays, paused, and play has to start the service again. */
+    /** Called when the playback service stops: the song stays, paused. */
     fun stopped(context: Context, positionMs: Long) {
         val app = context.applicationContext
-        _state.update { it.copy(isPlaying = false, serviceRunning = false, positionMs = positionMs) }
+        _state.update { it.copy(isPlaying = false, positionMs = positionMs) }
         scope.launch {
             prefs(app).edit { putLong("position", positionMs) }
             redraw(app)

@@ -17,7 +17,10 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
+import android.os.Bundle
 import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import com.google.common.collect.ImmutableList
@@ -112,9 +115,23 @@ class PlaybackService : MediaLibraryService() {
         running = this
     }
 
-    /** The widget's transport buttons while the service runs (main thread): through the session's player, as other controllers. */
-    fun widgetTransport(action: WidgetTransport) {
+    /**
+     * The widget's transport buttons (main thread), through the session's player as other controllers.
+     * With nothing queued (a service started for the widget, or restarted by the system after the
+     * process died) the saved queue is restored first, paused as when the app opens.
+     */
+    suspend fun widgetTransport(action: WidgetTransport) {
         val sessionPlayer = session?.player ?: return
+        if (sessionPlayer.mediaItemCount == 0) {
+            val saved = try {
+                queueStore.load()
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't restore queue for the widget", e)
+                null
+            } ?: return
+            sessionPlayer.setMediaItems(saved.songs.map { it.toMediaItem() }, saved.index, saved.positionMs)
+            sessionPlayer.prepare()
+        }
         when (action) {
             WidgetTransport.PLAY_PAUSE -> if (sessionPlayer.isPlaying) sessionPlayer.pause() else sessionPlayer.play()
             WidgetTransport.NEXT -> sessionPlayer.seekToNext()
@@ -265,6 +282,28 @@ class PlaybackService : MediaLibraryService() {
 
     private inner class LibraryCallback : MediaLibrarySession.Callback {
 
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val result = super.onConnect(session, controller)
+            // Only the widget's own controller (marked by a hint, from this app) gets the widget's command; every
+            // other controller keeps the default result (the media notification controller's sets the system session's).
+            if (!result.isAccepted || controller.packageName != packageName || !controller.connectionHints.getBoolean(WIDGET_TRANSPORT)) return result
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(result.availableSessionCommands.buildUpon().add(SessionCommand(WIDGET_TRANSPORT, Bundle.EMPTY)).build())
+                    .setAvailablePlayerCommands(result.availablePlayerCommands)
+                    .build()
+        }
+
+        override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
+                                     customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+            if (customCommand.customAction != WIDGET_TRANSPORT) return super.onCustomCommand(session, controller, customCommand, args)
+            val action = args.getString(WIDGET_TRANSPORT_ACTION)?.let { runCatching { WidgetTransport.valueOf(it) }.getOrNull() }
+                    ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+            return scope.future {
+                widgetTransport(action)
+                SessionResult(SessionResult.RESULT_SUCCESS)
+            }
+        }
+
         override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo,
                                      mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
             // Voice search ("play X" from Assistant / Android Auto) arrives as a single item with a query.
@@ -364,6 +403,11 @@ class PlaybackService : MediaLibraryService() {
         /** The running service, for the widget's buttons (they act on it directly; see [widgetTransport]). */
         @Volatile var running: PlaybackService? = null
             private set
+
+        /** The widget's previous/next as a session command, for when the service isn't running (see [widgetTransport]). */
+        const val WIDGET_TRANSPORT = "xyz.udesh.coffeemusic.WIDGET_TRANSPORT"
+        /** [WIDGET_TRANSPORT]'s argument: a [WidgetTransport] name. */
+        const val WIDGET_TRANSPORT_ACTION = "action"
 
         /** How often the widget's progress moves while playing (each move redraws the widget). */
         private const val WIDGET_PROGRESS_MS = 2_000L
