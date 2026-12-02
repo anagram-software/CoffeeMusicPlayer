@@ -14,6 +14,7 @@ import xyz.udesh.coffeemusic.data.local.LocalDatabase
 import xyz.udesh.coffeemusic.playback.PlayerConnection
 import xyz.udesh.coffeemusic.playback.QueueStore
 import org.koin.dsl.module
+import xyz.udesh.coffeemusic.data.usage.DataUsage
 import xyz.udesh.coffeemusic.data.recs.CoffeeRecs
 
 /**
@@ -48,6 +49,7 @@ val repositoryModule = module {
     single { MusicSourceStore(get(), get()) }
 
     single { DownloadRepository(get(), get()) }
+    single { DataUsage(get()) }
 
     single { MusicSourceSwitcher(get(), get(), get(), get(), get(), get()) }
 

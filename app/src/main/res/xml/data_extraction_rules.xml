@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Android 12+. The music server, ListenBrainz and Coffee Recs sign-ins (auth tokens) are never backed up or transferred, nor are
-    offline downloads (large, and tied to the server sign-in) and their Media3 index.
+    offline downloads (large, and tied to the server sign-in) and their Media3 index. The data usage count belongs to this install, so it isn't either.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="subsonic.xml" />
         <exclude domain="sharedpref" path="listenbrainz.xml" />
         <exclude domain="sharedpref" path="recs.xml" />
+        <exclude domain="sharedpref" path="data_usage.xml" />
         <exclude domain="external" path="downloads/" />
         <exclude domain="database" path="exoplayer_internal.db" />
     </cloud-backup>
@@ -15,6 +16,7 @@
         <exclude domain="sharedpref" path="subsonic.xml" />
         <exclude domain="sharedpref" path="listenbrainz.xml" />
         <exclude domain="sharedpref" path="recs.xml" />
+        <exclude domain="sharedpref" path="data_usage.xml" />
         <exclude domain="external" path="downloads/" />
         <exclude domain="database" path="exoplayer_internal.db" />
     </device-transfer>

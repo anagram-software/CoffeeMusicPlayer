@@ -75,6 +75,9 @@ fun SettingsScreen() {
                 RecsSettings()
             }
 
+            Header("Data usage")
+            DataUsageSettings()
+
             Header("About")
             ListItem(onClick = { dialog = "whatsnew" }) { Text("What's new") }
             ListItem(onClick = { dialog = "licences" }) { Text("Open source licences") }
