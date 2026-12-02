@@ -98,13 +98,16 @@ fun TopLevelScaffold(
 /**
  * Top app bar colours that fade (300 ms) between the plain and scrolled container colours. The bar's
  * own animation, with the expressive motion scheme's quick effects spring, looks like a jump.
+ * [transparentAtRest]: no container until something scrolls under the bar, so whatever reaches above
+ * the content's top padding (the detail header artwork's shadow) isn't cut off by it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun fadingTopAppBarColors(scrollBehavior: TopAppBarScrollBehavior): TopAppBarColors {
+fun fadingTopAppBarColors(scrollBehavior: TopAppBarScrollBehavior, transparentAtRest: Boolean = false): TopAppBarColors {
     val defaults = TopAppBarDefaults.topAppBarColors()
     val scrolled by remember(scrollBehavior) { derivedStateOf { scrollBehavior.state.overlappedFraction > 0.01f } }
-    val container by animateColorAsState(if (scrolled) defaults.scrolledContainerColor else defaults.containerColor,
+    val rest = if (transparentAtRest) defaults.scrolledContainerColor.copy(alpha = 0f) else defaults.containerColor
+    val container by animateColorAsState(if (scrolled) defaults.scrolledContainerColor else rest,
             tween(TopBarFadeMs), label = "topBarColor")
     return TopAppBarDefaults.topAppBarColors(containerColor = container, scrolledContainerColor = container)
 }

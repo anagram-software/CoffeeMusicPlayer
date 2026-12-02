@@ -207,7 +207,8 @@ private fun HeaderScaffold(title: String, listState: LazyListState?, actions: @C
                             IconButton(onClick = { appActions.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                         },
                         actions = { onRefresh?.let { RefreshButton(it) }; actions() },
-                        colors = fadingTopAppBarColors(scrollBehavior),
+                        // Transparent at rest: the header artwork's shadow reaches up under the bar.
+                        colors = fadingTopAppBarColors(scrollBehavior, transparentAtRest = true),
                         scrollBehavior = scrollBehavior)
             },
             content = { padding ->
