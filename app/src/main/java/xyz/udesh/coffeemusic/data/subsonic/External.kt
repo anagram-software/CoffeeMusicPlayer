@@ -33,6 +33,14 @@ val Song.isExternal: Boolean get() = isExternalId(remoteId)
 val Album.isExternal: Boolean get() = isExternalId(remoteId)
 val Artist.isExternal: Boolean get() = isExternalId(remoteId)
 
+/**
+ * The release year to show for a provider item ("2019"), or null for library items, provider
+ * playlists and unknown years. Provider items aren't in the library, so the year helps tell
+ * releases and editions apart.
+ */
+fun externalYear(id: String?, year: Int): String? =
+        year.takeIf { it > 0 && isExternalId(id) && !isExternalPlaylistId(id) }?.toString()
+
 private val providerNames = mapOf("qobuz" to "Qobuz", "deezer" to "Deezer", "tidal" to "Tidal", "yandex" to "Yandex", "squidwtf" to "SquidWTF")
 
 /** Display name of the provider behind an external ID ("Qobuz"), or null for library items. */
@@ -128,7 +136,7 @@ data class ArtistReleases(
         val albums: List<Album> = emptyList(),
         val singles: List<Album> = emptyList(),
         val appearsOn: List<Album> = emptyList(),
-        /** Provider releases: albums, then singles, then appearances, each newest first. */
+        /** Provider releases, newest first (albums before singles in the same year), then appearances, newest first. */
         val provider: List<Album> = emptyList(),
         val hiddenCovers: Int = 0,
 ) {
@@ -151,7 +159,8 @@ fun groupReleases(all: List<Album>, artistName: String, sortLibrary: (List<Album
     }
     val kept = external.filter { !looksLikeCover(it.title, it.artist) }
     val provider = mergeEditions(kept)
-            .sortedWith(compareBy<Album> { releaseKind(it, artistName).ordinal }.thenByDescending { it.year })
+            .sortedWith(compareBy<Album> { releaseKind(it, artistName) == ReleaseKind.APPEARS_ON }
+                    .thenByDescending { it.year }.thenBy { releaseKind(it, artistName).ordinal })
     return ArtistReleases(sortLibrary(albums), sortLibrary(singles), sortLibrary(appearsOn), provider, external.size - kept.size)
 }
 

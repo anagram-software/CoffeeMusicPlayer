@@ -53,16 +53,25 @@ class ExternalTest {
         val extNewer = ext("Simulation Theory", year = 2018)
         val extSingle = ext("Won't Stand Down", songs = 1, year = 2022)
         val karaoke = ext("Muse Karaoke Hits")
+        val extGuest = ext("Live 8", artist = "Various Artists", year = 2025)
 
-        val r = groupReleases(listOf(extSingle, lp, karaoke, ep, extLp, comp, extNewer), "Muse")
+        val r = groupReleases(listOf(extGuest, extSingle, lp, karaoke, ep, extLp, comp, extNewer), "Muse")
 
         assertEquals(listOf(lp), r.albums)
         assertEquals(listOf(ep), r.singles)
         assertEquals(listOf(comp), r.appearsOn)
-        assertEquals(listOf(extNewer, extLp, extSingle), r.provider)
+        assertEquals(listOf(extSingle, extNewer, extLp, extGuest), r.provider)
         assertEquals(1, r.hiddenCovers)
         assertEquals(3, r.libraryCount)
         assertEquals("Qobuz", r.providerName)
+    }
+
+    @Test
+    fun `provider items show their year`() {
+        assertEquals("2019", externalYear("ext-qobuz-album-1", 2019))
+        assertNull(externalYear("ext-qobuz-album-1", 0))
+        assertNull(externalYear("al-123", 2019))
+        assertNull(externalYear("pl-qobuz-42", 2019))
     }
 
     @Test

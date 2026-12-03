@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.DownloadDone
 import xyz.udesh.coffeemusic.model.Album
+import xyz.udesh.coffeemusic.data.subsonic.externalYear
 import xyz.udesh.coffeemusic.model.Playlist
 import xyz.udesh.coffeemusic.data.RecentItem
 import xyz.udesh.coffeemusic.ui.compose.AppActions
@@ -97,7 +98,9 @@ fun SongRow(
                         Icon(Icons.Default.DownloadDone, contentDescription = "Downloaded", tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(end = 4.dp).size(14.dp))
                     }
-                    Text("${song.artistName} • ${song.albumName}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Provider songs (Octo-Fiesta) lead with their release year, so it survives the ellipsis.
+                    val year = externalYear(song.remoteId, song.year)
+                    Text(listOfNotNull(year, song.artistName, song.albumName).joinToString(" • "), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             },
             trailingContent = {
@@ -129,6 +132,8 @@ private fun Modifier.combinedClickableCompat(onClick: () -> Unit) = this.combine
 /**
  * Grid card with square artwork, title, subtitle and a play button. The text area takes the hue of
  * the artwork at [tintKey] (a Coil model, or a key for [tintLoad], which finds the model off the main thread).
+ * [subtitleEnd] follows the subtitle and is never cut off: a long subtitle is shortened instead.
+ * [badge] is a short label over the artwork's top-left corner.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -141,7 +146,9 @@ fun MediaCard(
         artwork: @Composable (Modifier) -> Unit,
         modifier: Modifier = Modifier,
         tintKey: Any? = null,
-        tintLoad: (suspend () -> Any?)? = null
+        tintLoad: (suspend () -> Any?)? = null,
+        subtitleEnd: String? = null,
+        badge: String? = null
 ) {
     val container = rememberCardTint(tintKey, CardDefaults.cardColors().containerColor, tintLoad ?: { tintKey })
     val anchor = rememberOptionsAnchor()
@@ -161,6 +168,13 @@ fun MediaCard(
       CompositionLocalProvider(LocalRippleThemeConfiguration provides FocusRing) {
         Box {
             artwork(Modifier.fillMaxWidth().aspectRatio(1f))
+            // Dark with white text whatever the page's accent, so it reads on any artwork.
+            badge?.let {
+                Text(it, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1,
+                        modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                                .background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.small)
+                                .padding(horizontal = 8.dp, vertical = 2.dp))
+            }
             // White with a dark icon whatever the page's accent, so it reads on any artwork.
             FilledTonalIconButton(onClick = onPlay, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White, contentColor = Color.Black)) {
@@ -169,8 +183,13 @@ fun MediaCard(
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row {
+                val style = MaterialTheme.typography.bodySmall
+                val color = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(subtitle, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                subtitleEnd?.let { Text(" • $it", style = style, color = color, maxLines = 1, softWrap = false) }
+            }
         }
       }
     }
@@ -179,8 +198,10 @@ fun MediaCard(
 
 @Composable
 fun AlbumCard(album: Album, onClick: () -> Unit, onLongClick: () -> Unit, onPlay: () -> Unit, modifier: Modifier = Modifier) =
-        MediaCard(album.title, "${album.artist} • ${songCount(album.songCount)}", onClick, onLongClick, onPlay,
-                { AlbumArtwork(album, it, MaterialTheme.shapes.extraSmall) }, modifier, tintKey = album.artworkData())
+        // A long artist name is shortened, never the song count. Provider albums (Octo-Fiesta) show their year on the artwork.
+        MediaCard(album.title, album.artist, onClick, onLongClick, onPlay,
+                { AlbumArtwork(album, it, MaterialTheme.shapes.extraSmall) }, modifier, tintKey = album.artworkData(),
+                subtitleEnd = songCount(album.songCount), badge = externalYear(album.remoteId, album.year))
 
 @Composable
 fun ArtistCard(artist: Artist, onClick: () -> Unit, onLongClick: () -> Unit, onPlay: () -> Unit, modifier: Modifier = Modifier) =
