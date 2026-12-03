@@ -16,3 +16,7 @@
 # WorkManager (Glance widget sessions) creates input mergers reflectively; keep their constructors
 # even if a dependency drags in an old work-runtime whose rules keep only the classes.
 -keepclassmembers class * extends androidx.work.InputMerger { public <init>(); }
+
+# Glance creates widget ActionCallbacks reflectively by class name (actionRunCallback<T>()); without
+# this R8 removes their no-arg constructors and every widget button fails with NoSuchMethodException.
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }
