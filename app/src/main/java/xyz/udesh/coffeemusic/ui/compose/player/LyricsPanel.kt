@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,6 +56,7 @@ import xyz.udesh.coffeemusic.data.lyrics.Lyrics
 import xyz.udesh.coffeemusic.data.lyrics.activeLineIndex
 import xyz.udesh.coffeemusic.data.lyrics.isSectionHeader
 import xyz.udesh.coffeemusic.playback.PlayerConnection
+import xyz.udesh.coffeemusic.ui.compose.theme.artworkContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -70,8 +72,12 @@ fun LyricsPanel(modifier: Modifier = Modifier, viewModel: LyricsViewModel = koin
     val state by viewModel.state.collectAsStateWithLifecycle()
     val size by viewModel.size.collectAsStateWithLifecycle()
 
-    // One step above the player's background, so the lyrics read as a card on it.
-    Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    // A card in the artwork's colour, as strong as an album page's: the player's theme is seeded from the artwork,
+    // but its surfaces are nearly grey, so the card takes the accent's hue at the album pages' chroma.
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    val container = remember(scheme.primary, dark) { artworkContainer(scheme.primary, dark) }
+    Surface(modifier, shape = MaterialTheme.shapes.large, color = container) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Lyrics", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))

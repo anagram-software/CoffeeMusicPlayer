@@ -144,6 +144,17 @@ internal fun artworkColorScheme(seed: Color, darkTheme: Boolean): ColorScheme {
     return scheme.copy(background = page, surface = page)
 }
 
+/**
+ * A container colour in [accent]'s hue, as strong as an album page's ([artworkColorScheme]'s neutral chroma), for a
+ * card that should carry the artwork's colour inside a theme whose surfaces are nearly grey (the player's). A little
+ * lighter than surfaceContainerHigh in dark mode, so it still sits above the player's artwork backdrop.
+ */
+internal fun artworkContainer(accent: Color, darkTheme: Boolean): Color =
+        Color(TonalPalette.fromHueAndChroma(Hct.fromInt(accent.toArgb()).hue, ARTWORK_NEUTRAL_CHROMA)
+                .tone(if (darkTheme) DARK_CONTAINER_TONE else LIGHT_CONTAINER_TONE))
+
 private const val ARTWORK_NEUTRAL_CHROMA = 16.0
+private const val DARK_CONTAINER_TONE = 24
+private const val LIGHT_CONTAINER_TONE = 92
 private const val ARTWORK_NEUTRAL_VARIANT_CHROMA = 20.0
 private const val LIGHT_PAGE_TONE = 95
