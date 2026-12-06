@@ -14,7 +14,9 @@ import androidx.room.PrimaryKey
 data class UserPlaylist(
         @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
         @ColumnInfo(name = "name") val name: String,
-        @ColumnInfo(name = "date_added") val dateAdded: Long = System.currentTimeMillis()
+        @ColumnInfo(name = "date_added") val dateAdded: Long = System.currentTimeMillis(),
+        /** When songs were last added (epoch millis), or when it was created; the add-to-playlist dialog lists these first. */
+        @ColumnInfo(name = "date_modified", defaultValue = "0") val dateModified: Long = dateAdded
 )
 
 /**

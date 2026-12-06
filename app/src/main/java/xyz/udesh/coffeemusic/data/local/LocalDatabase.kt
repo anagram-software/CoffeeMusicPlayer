@@ -22,11 +22,12 @@ import xyz.udesh.coffeemusic.data.model.*
 
 /**
  * The app's own data: play stats, artist bios, favorites and playlists.
- * This release starts fresh (no upgrade path from the old Play Store versions), at version 1.
+ * This release started fresh at version 1 (no upgrade path from the old Play Store versions);
+ * later versions need a migration in RepositoryModule.
  */
 @Database(entities = [SongStat::class, AlbumStat::class, ArtistStat::class, Bio::class,
         Favorite::class, UserPlaylist::class, PlaylistItem::class],
-        version = 1, exportSchema = true)
+        version = 2, exportSchema = true)
 abstract class LocalDatabase : RoomDatabase() {
 
     abstract fun dataDao(): DataDao

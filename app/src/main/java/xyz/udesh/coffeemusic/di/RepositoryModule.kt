@@ -1,6 +1,8 @@
 package xyz.udesh.coffeemusic.di
 
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import xyz.udesh.coffeemusic.data.DataRepository
 import xyz.udesh.coffeemusic.data.MediaRepository
 import xyz.udesh.coffeemusic.data.source.MusicSourceStore
@@ -25,6 +27,7 @@ val repositoryModule = module {
     // One database instance for the whole app. All queries run off the main thread (suspend/Flow DAOs).
     single {
         Room.databaseBuilder(get(), LocalDatabase::class.java, "CoffeePlayer.db")
+            .addMigrations(MIGRATION_1_2)
             .build()
     }
 
@@ -57,4 +60,11 @@ val repositoryModule = module {
 
     single { PlayerConnection(get(), get(), get()) }
 
+}
+/** 2: playlists.date_modified (when songs were last added), starting at the creation time. */
+internal val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE playlists ADD COLUMN date_modified INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE playlists SET date_modified = date_added")
+    }
 }

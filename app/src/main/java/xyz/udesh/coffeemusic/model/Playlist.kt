@@ -29,6 +29,11 @@ class Playlist(val type: Int, var id: Long = 0, var title: String = "",
     @Transient
     var created: Long = 0
 
+    /** When the playlist last changed (songs added), for the add-to-playlist dialog: epoch seconds on a server, millis on the device. */
+    @IgnoredOnParcel
+    @Transient
+    var changed: Long = 0
+
     init {
         when (type) {
             MOST_PLAYED -> {

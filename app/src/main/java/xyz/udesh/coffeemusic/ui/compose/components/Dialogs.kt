@@ -144,10 +144,13 @@ private fun AddToPlaylistDialog(dialog: AppDialog.AddToPlaylist, actions: AppAct
     val mediaRepository: MediaRepository = koinInject()
     val subsonic: SubsonicRepository = koinInject()
     var playlists by remember { mutableStateOf<List<Playlist>?>(null) }
-    // The current music source's playlists (device playlists hold device songs, server playlists server songs).
+    // The current music source's playlists (device playlists hold device songs, server playlists server songs),
+    // most recently changed first (the device query sorts them already).
     LaunchedEffect(dialog) {
         playlists = if (actions.isServer) {
-            runCatching { subsonic.playlists() }.getOrDefault(emptyList()).filter { !it.readonly && it.id != dialog.excludePlaylistId }
+            runCatching { subsonic.playlists() }.getOrDefault(emptyList())
+                    .filter { !it.readonly && it.id != dialog.excludePlaylistId }
+                    .sortedByDescending { it.changed }
         } else mediaRepository.loadPlaylistsExcept(dialog.excludePlaylistId ?: -1)
     }
     AlertDialog(

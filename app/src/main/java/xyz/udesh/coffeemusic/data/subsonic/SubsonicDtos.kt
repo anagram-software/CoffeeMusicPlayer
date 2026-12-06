@@ -73,6 +73,7 @@ data class SubPlaylist(
         /** Navidrome: smart playlists and other users' playlists can't be edited. */
         val readonly: Boolean = false,
         val created: String? = null,
+        val changed: String? = null,
         val entry: List<SubSong> = emptyList()
 )
 

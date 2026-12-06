@@ -50,7 +50,7 @@ class ComponentsTest {
         var selected = SortManager.SongSort.DEFAULT
         rule.setContent {
             MaterialTheme {
-                SortMenu(SortGroup(null, SongSortOptions, selected, true, { selected = it }, {}))
+                SortMenu(SortGroup(SongSortOptions, selected, true, { selected = it }, {}))
             }
         }
         rule.onNodeWithContentDescription("Sort").performClick()

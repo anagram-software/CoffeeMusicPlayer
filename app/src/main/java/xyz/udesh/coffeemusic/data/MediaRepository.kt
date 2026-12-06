@@ -182,7 +182,7 @@ class MediaRepository(
     }
 
     suspend fun loadPlaylistsExcept(playlistId: Long): List<Playlist> =
-            playlistDao.getPlaylistsExcept(playlistId).map { Playlist(Playlist.USER, it.id, it.name) }
+            playlistDao.getPlaylistsExcept(playlistId).map { p -> Playlist(Playlist.USER, p.id, p.name).also { it.changed = p.dateModified } }
 
     fun observePlaylistSongs(playlistId: Long, playlistType: Int): Flow<List<Song>> = when (playlistType) {
         Playlist.USER -> combine(playlistDao.observeItems(playlistId), changes(songQuery.uri)) { items, _ -> items }

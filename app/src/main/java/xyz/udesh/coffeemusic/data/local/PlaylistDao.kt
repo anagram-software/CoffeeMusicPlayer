@@ -17,7 +17,7 @@ abstract class PlaylistDao {
               GROUP BY p.id ORDER BY p.name COLLATE NOCASE""")
     abstract fun observePlaylists(): Flow<List<UserPlaylistWithCount>>
 
-    @Query("SELECT * FROM playlists WHERE id != :exceptId ORDER BY name COLLATE NOCASE")
+    @Query("SELECT * FROM playlists WHERE id != :exceptId ORDER BY date_modified DESC, name COLLATE NOCASE")
     abstract suspend fun getPlaylistsExcept(exceptId: Long): List<UserPlaylist>
 
     @Query("SELECT * FROM playlist_items WHERE playlist_id = :playlistId ORDER BY position")
@@ -62,10 +62,14 @@ abstract class PlaylistDao {
     @Query("UPDATE playlist_items SET position = :position WHERE id = :itemId")
     protected abstract suspend fun setPosition(itemId: Long, position: Int)
 
+    @Query("UPDATE playlists SET date_modified = :time WHERE id = :playlistId")
+    protected abstract suspend fun setModified(playlistId: Long, time: Long)
+
     @Transaction
     open suspend fun appendSongs(playlistId: Long, songIds: List<Long>) {
         val start = nextPosition(playlistId)
         insertItems(songIds.mapIndexed { i, songId -> PlaylistItem(playlistId = playlistId, songId = songId, position = start + i) })
+        setModified(playlistId, System.currentTimeMillis())
     }
 
     @Transaction

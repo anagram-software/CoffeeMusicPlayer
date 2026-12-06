@@ -57,6 +57,9 @@ android {
         unitTests.isReturnDefaultValues = true
     }
 
+    // Exported Room schemas, for the migration tests (MigrationTestHelper).
+    sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
+
     lint {
         checkReleaseBuilds = false
         // Existing issues as of the Phase 0 migration; later phases should shrink this file.
@@ -134,6 +137,7 @@ dependencies {
 
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
