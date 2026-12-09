@@ -71,9 +71,9 @@ import kotlinx.coroutines.coroutineScope
 import coil3.SingletonImageLoader
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import android.content.Context
 import androidx.compose.ui.graphics.ColorMatrix
@@ -136,18 +136,8 @@ import xyz.udesh.coffeemusic.ui.compose.components.SongArtwork
 import xyz.udesh.coffeemusic.ui.compose.components.formatDuration
 import xyz.udesh.coffeemusic.ui.compose.rememberPlayerState
 import org.koin.compose.koinInject
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import xyz.udesh.coffeemusic.data.recs.MotionArtwork
 import xyz.udesh.coffeemusic.data.recs.MotionClip
-import xyz.udesh.coffeemusic.data.recs.MotionMode
 import androidx.compose.ui.platform.LocalWindowInfo
 import org.koin.compose.viewmodel.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
@@ -193,21 +183,18 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
     val artworkBackground by viewModel.artworkBackground.collectAsStateWithLifecycle()
     // The artwork shown: the previous song's stays until the next one's has loaded, then both cross-fade.
     val artwork = rememberLoadedArtwork(song)
-    // Motion artwork (Coffee Recs). "Tall": the portrait video fills the player in place of the cover
-    // (phones and tablets held upright), over the cover stretched to fill the player until it plays (also
-    // while the album is still being looked up, which MotionPrefetch has usually done already); albums
-    // without one get the usual layout. Otherwise the cover moves ("Square").
+    // Motion artwork (Coffee Recs): the song's Canvas fills the player in place of the cover (phones and
+    // tablets held upright; not behind the queue), else the album's square video plays over the cover.
+    // The cover stays until the Canvas has drawn its first frame, so one that's slow or fails leaves it.
     val motion = rememberMotionClips(song)
-    val motionMode by koinInject<MotionArtwork>().mode.collectAsStateWithLifecycle()
     val window = LocalWindowInfo.current.containerSize
-    val tallLayout = motionMode == MotionMode.TALL && !tv && window.height > window.width &&
-            (motion == null || motion.clips?.tall != null)
-    val tallClip = motion?.clips?.tall?.takeIf { tallLayout }
-    val squareClip = if (tallLayout) null else motion?.clips?.let { it.square ?: it.tall }
+    val upright = !tv && window.height >= window.width * CanvasMinAspect
+    val canvas = motion.canvas?.takeIf { upright && !showQueue }
+    val motionPlayers = LocalMotionPlayers.current
+    var canvasShown by remember(canvas) { mutableStateOf(canvas != null && motionPlayers?.isRendered(canvas) == true) }
+    val square = motion.square.takeIf { motion.canvas == null || !upright }
     if (artworkBackground) ArtworkBackdrop(artwork, tv)
-    AnimatedVisibility(tallLayout, Modifier.fillMaxSize(), enter = fadeIn(SongChangeFade.spec()), exit = fadeOut(SongChangeFade.spec())) {
-        TallMotion(artwork, tallClip, state.isPlaying)
-    }
+    CanvasBackdrop(canvas, canvasShown, state.isPlaying, onRendered = { if (it == canvas) canvasShown = true })
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         // One foreground colour for the bar's buttons and the "Up next" title; the logo uses the accent.
         val barContent = MaterialTheme.colorScheme.onSurface
@@ -254,7 +241,7 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
                     horizontalAlignment = Alignment.CenterHorizontally) {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                     // Lyrics use the whole area; the artwork stays square within it.
-                    ArtOrLyrics(artwork, squareClip, tallLayout, state.isPlaying, showLyrics, if (showLyrics) Modifier.fillMaxSize()
+                    ArtOrLyrics(artwork, square, canvasShown, state.isPlaying, showLyrics, if (showLyrics) Modifier.fillMaxSize()
                             else Modifier.aspectRatio(1f, matchHeightConstraintsFirst = maxWidth > maxHeight))
                 }
                 Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true }
@@ -264,12 +251,12 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
             val wide = maxWidth > maxHeight
             if (wide) {
                 Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ArtOrLyrics(artwork, squareClip, tallLayout, state.isPlaying, showLyrics, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
+                    ArtOrLyrics(artwork, square, canvasShown, state.isPlaying, showLyrics, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
                     Column(Modifier.weight(1f)) { Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true } }
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.SpaceEvenly) {
-                    ArtOrLyrics(artwork, squareClip, tallLayout, state.isPlaying, showLyrics, Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(1f))
+                    ArtOrLyrics(artwork, square, canvasShown, state.isPlaying, showLyrics, Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(1f))
                     Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true }
                 }
             }
@@ -315,47 +302,26 @@ private fun ArtworkBackdrop(artwork: Any?, tv: Boolean) {
 }
 
 /**
- * Tall motion artwork: the whole video (3:4) across the player's width from below the status bar,
- * faded in behind the top bar (so its logo and buttons don't cover the titles and faces often at the
- * top) and out at its bottom into the backdrop behind the song details and controls (as tall as the
- * screen, it would be cropped to well under its width). The cover, cropped to the same box, shows
- * until the video plays.
+ * The song's Canvas filling the player, cropped to it from the centre, under a scrim of the theme's
+ * surface colour: light behind the top bar, clear over the middle and strong behind the song details
+ * and controls, so they read in both themes. The scrim comes and goes with the video ([shown]).
  */
 @Composable
-private fun TallMotion(artwork: Any?, clip: MotionClip?, playing: Boolean) {
-    val context = LocalContext.current
-    val ratio = clip?.takeIf { it.width > 0 && it.height > 0 }?.let { it.width.toFloat() / it.height } ?: (3f / 4f)
+private fun CanvasBackdrop(clip: MotionClip?, shown: Boolean, playing: Boolean, onRendered: (MotionClip) -> Unit) {
+    val surface = MaterialTheme.colorScheme.surfaceContainer
+    val scrim = remember(surface) { Brush.verticalGradient(*CanvasScrim.map { (at, alpha) -> at to surface.copy(alpha = alpha) }.toTypedArray()) }
+    val scrimAlpha by animateFloatAsState(if (shown) 1f else 0f, SongChangeFade.spec(), label = "canvas scrim")
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                .fillMaxWidth().aspectRatio(ratio)
-                // Fades the top in behind the top bar and the bottom out (into whatever is behind), video included.
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(TallMotionMask, blendMode = BlendMode.DstIn)
-                }) {
-            Crossfade(artwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "tall artwork") { model ->
-                // The size rememberLoadedArtwork preloads, so it shows from the memory cache.
-                AsyncImage(model = remember(model) { ImageRequest.Builder(context).data(model).size(ArtworkPreloadSize).build() },
-                        contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
-            MotionArtworkVideo(clip, playing, Modifier.fillMaxSize())
-        }
+        MotionArtworkVideo(clip, playing, Modifier.fillMaxSize(), onRendered = onRendered)
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = scrimAlpha }.background(scrim))
     }
 }
 
-/**
- * [TallMotion]'s alpha mask, top to bottom: eased in over the top 22% (about the top bar's height:
- * the bar's logo sits over the faint part), opaque, then eased out from 60%. Smoothstep stops, so
- * neither end shows a band.
- */
-private val TallMotionMask: Brush = run {
-    fun smooth(t: Float) = t * t * (3 - 2 * t)
-    val steps = 8
-    val fadeIn = (0..steps).map { i -> val t = i / steps.toFloat(); 0.22f * t to Color.Black.copy(alpha = smooth(t)) }
-    val fadeOut = (0..steps).map { i -> val t = i / steps.toFloat(); (0.6f + 0.4f * t) to Color.Black.copy(alpha = 1 - smooth(t)) }
-    Brush.verticalGradient(*(fadeIn + fadeOut).toTypedArray())
-}
+/** [CanvasBackdrop]'s scrim, top to bottom: position to opacity. The song details start at about 0.6. */
+private val CanvasScrim = listOf(0f to 0.6f, 0.07f to 0.45f, 0.18f to 0f, 0.36f to 0f, 0.48f to 0.3f, 0.6f to 0.7f, 0.75f to 0.84f, 1f to 0.92f)
+
+/** Height to width a window needs for a Canvas (9:16): squarer ones would crop most of it, and show the square video. */
+private const val CanvasMinAspect = 1.5f
 
 /**
  * The full player's artwork shadow (also under the lyrics card, and on the story image): a soft, near-black shadow with a hint
@@ -408,7 +374,7 @@ private fun ArtOrLyrics(artwork: Any?, motion: MotionClip?, hideArtwork: Boolean
         // The lyrics card casts the artwork's shadow too, so switching between them keeps the same depth.
         if (lyrics) LyricsPanel(Modifier.fillMaxSize().artworkShadow())
         // A soft shadow under the artwork lifts it off the backdrop (it stays put while the artwork cross-fades).
-        // Hidden while a tall motion video fills the player: the space stays, so the controls don't move.
+        // Hidden while a Canvas fills the player: the space stays, so the controls don't move.
         else Crossfade(hideArtwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "artwork shown") { hidden ->
             if (!hidden) Box(Modifier.fillMaxSize().artworkShadow()) {
                 Crossfade(artwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "song artwork") { model ->

@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -37,47 +38,50 @@ import org.koin.compose.koinInject
 import xyz.udesh.coffeemusic.data.recs.CoffeeRecs
 import xyz.udesh.coffeemusic.data.recs.MotionArtwork
 import xyz.udesh.coffeemusic.data.recs.MotionClip
+import xyz.udesh.coffeemusic.data.recs.MotionClips
 import xyz.udesh.coffeemusic.model.Song
 import xyz.udesh.coffeemusic.ui.compose.theme.SongChangeFade
 
 /**
- * [song]'s album motion artwork (Coffee Recs): [MotionArtwork.Resolved] once known (its clips null
- * for none), null while it's being looked up. Known at once for albums already looked up this
- * session ([MotionPrefetch] looks up the playing song's before the player opens). Follows the settings.
+ * [song]'s motion artwork (Coffee Recs) that can play now, following the settings. Known at once for
+ * songs and albums already looked up this session ([MotionPrefetch] looks up the playing and next
+ * songs'), else empty until it's found.
  */
 @Composable
-internal fun rememberMotionClips(song: Song): MotionArtwork.Resolved? {
+internal fun rememberMotionClips(song: Song): MotionClips {
     val motion: MotionArtwork = koinInject()
     val mode by motion.mode.collectAsStateWithLifecycle()
     val wifiOnly by motion.wifiOnly.collectAsStateWithLifecycle()
     val api by koinInject<CoffeeRecs>().api.collectAsStateWithLifecycle()
-    var resolved by remember(song.albumRemoteId, mode, wifiOnly, api) { mutableStateOf(motion.peek(song)) }
-    LaunchedEffect(song.albumRemoteId, mode, wifiOnly, api) {
-        resolved = MotionArtwork.Resolved(motion.clips(song))
-    }
-    return resolved
+    var clips by remember(song.remoteId, song.albumRemoteId, mode, wifiOnly, api) { mutableStateOf(motion.peek(song)) }
+    LaunchedEffect(song.remoteId, song.albumRemoteId, mode, wifiOnly, api) { clips = motion.clips(song) }
+    return clips
 }
 
 /**
- * Looks up the playing song's motion artwork while the full player is closed, so it opens already
- * knowing (and the tall layout doesn't change under the user). Only the lookup: no video loads.
+ * Looks up the playing song's motion artwork, so the full player opens already knowing it, and the
+ * [next] song's, so it's there when the song changes. Only the lookups: no video loads.
  */
 @Composable
-internal fun MotionPrefetch(song: Song?) {
+internal fun MotionPrefetch(song: Song?, next: Song?) {
     val motion: MotionArtwork = koinInject()
-    val albumId = song?.albumRemoteId ?: return
-    LaunchedEffect(albumId) { motion.clips(song) }
+    LaunchedEffect(song?.remoteId, next?.remoteId) {
+        song?.let { motion.clips(it) }
+        next?.let { motion.clips(it) }
+    }
 }
 
 /**
  * A motion artwork video, looping and silent, centre-cropped to [modifier]'s bounds and clipped to
  * [shape]. Whatever is under it shows until its first frame is drawn, then it fades in; it
  * cross-fades out when [clip] changes or goes. It plays while the music plays and the app is resumed.
+ * [onRendered] is called with a clip once its picture shows.
  */
 @Composable
-internal fun MotionArtworkVideo(clip: MotionClip?, playing: Boolean, modifier: Modifier = Modifier, shape: Shape = RectangleShape) {
+internal fun MotionArtworkVideo(clip: MotionClip?, playing: Boolean, modifier: Modifier = Modifier, shape: Shape = RectangleShape,
+        onRendered: (MotionClip) -> Unit = {}) {
     Crossfade(clip, modifier, animationSpec = SongChangeFade.spec(), label = "motion artwork") { current ->
-        if (current != null) ClipPlayer(current, playing, shape)
+        if (current != null) ClipPlayer(current, playing, shape, onRendered)
     }
 }
 
@@ -102,6 +106,9 @@ class MotionPlayers(private val context: Context, private val motion: MotionArtw
     private val entries = LinkedHashMap<String, Entry>()
 
     private fun key(clip: MotionClip) = clip.mediaItem.localConfiguration?.customCacheKey ?: clip.mediaItem.mediaId
+
+    /** [clip] has a player kept with a frame drawn, so it shows at once. */
+    fun isRendered(clip: MotionClip) = entries[key(clip)]?.rendered == true
 
     fun acquire(clip: MotionClip): Entry {
         val key = key(clip)
@@ -171,7 +178,7 @@ fun ProvideMotionPlayers(content: @Composable () -> Unit) {
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun ClipPlayer(clip: MotionClip, playing: Boolean, shape: Shape) {
+private fun ClipPlayer(clip: MotionClip, playing: Boolean, shape: Shape, onRendered: (MotionClip) -> Unit) {
     val players = LocalMotionPlayers.current ?: return
     val entry = remember(clip) { players.acquire(clip) }
     DisposableEffect(entry) { onDispose { players.release(clip) } }
@@ -183,6 +190,8 @@ private fun ClipPlayer(clip: MotionClip, playing: Boolean, shape: Shape) {
         if (resumed && player.playerError != null) player.prepare()
         player.playWhenReady = playing && resumed
     }
+    val currentOnRendered by rememberUpdatedState(onRendered)
+    LaunchedEffect(entry.rendered) { if (entry.rendered) currentOnRendered(clip) }
     // A player kept from before shows at once; a new one fades in after its first frame.
     val alpha by animateFloatAsState(if (entry.rendered) 1f else 0f, SongChangeFade.spec(), label = "motion fade")
     BoxWithConstraints(Modifier.fillMaxSize().alpha(alpha).clip(shape)) {

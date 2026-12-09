@@ -15,29 +15,39 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl
 import xyz.udesh.coffeemusic.model.Song
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
-/** GET /albums/{album_id}/motion: an album's Apple Music motion artwork (looping, silent videos). */
+/** GET /albums/{album_id}/motion: an album's Apple Music motion artwork (its 3:4 `tall` video isn't used). */
 @Serializable
 data class AlbumMotion(
         @SerialName("album_id") val albumId: String,
         /** 1:1, in the cover's place. */
         val square: MotionVideo? = null,
-        /** 3:4 portrait. */
+)
+
+/** GET /songs/{song_id}/motion: a song's own motion artwork, its Spotify Canvas. */
+@Serializable
+data class SongMotion(
+        @SerialName("song_id") val songId: String,
+        /** Portrait (about 9:16), to fill the player. */
         val tall: MotionVideo? = null,
 )
 
+/** A looping, silent video. */
 @Serializable
 data class MotionVideo(
-        /** On the Coffee Recs server, with the sign-in parameters to add ([RecsApi.motionVideoUrl] builds it from the configured address). */
+        /** On the Coffee Recs server, with the sign-in parameters to add ([RecsApi] builds it from the configured address). */
         val url: String = "",
         val width: Int,
         val height: Int,
@@ -50,27 +60,32 @@ data class MotionVideo(
 /** How the full player shows motion artwork. Stored by name in the `recs` prefs. */
 enum class MotionMode(val label: String, val description: String) {
     NONE("None", "The album cover as a still image"),
-    SQUARE("Square", "The album cover moves"),
-    TALL("Tall", "The video fills the player instead of the cover"),
+    SQUARE("Square Only", "The album cover moves, without Canvas videos"),
+    CANVAS("Canvas", "The song's own video fills the player, or the album cover moves if it has none");
+
+    companion object {
+        /** The mode saved as [name]; [CANVAS] when none is (or "TALL", which it replaced). */
+        fun fromName(name: String?) = entries.find { it.name == name } ?: CANVAS
+    }
 }
 
 /** A motion artwork video ready to play: [mediaItem] goes through [MotionArtwork.mediaSourceFactory]. */
 data class MotionClip(val mediaItem: MediaItem, val width: Int, val height: Int)
 
-/** An album's motion artwork videos that can play now (either may be missing). */
-data class MotionClips(val square: MotionClip?, val tall: MotionClip?)
+/** A song's motion artwork that can play now: its own [canvas] and its album's [square] video (either may be missing). */
+data class MotionClips(val canvas: MotionClip? = null, val square: MotionClip? = null)
 
 /**
- * Motion artwork for the full player: Coffee Recs serves Apple Music's looping album videos for
- * some library albums (server source only). Lookups are remembered for the session (misses too);
- * videos are cached on disk (LRU, [CACHE_BYTES]) under a token-free key, so an album's video
+ * Motion artwork for the full player: Coffee Recs serves Spotify's Canvas loops for some library
+ * songs, and Apple Music's looping square videos for some albums (server source only). Lookups are remembered for the session (misses too);
+ * videos are cached on disk (LRU, [CACHE_BYTES]) under a token-free key, so a video
  * downloads once and plays from storage after that, also on mobile data with [wifiOnly].
  */
 @OptIn(UnstableApi::class)
 class MotionArtwork(private val context: Context, private val recs: CoffeeRecs, private val database: DatabaseProvider) {
 
     private val prefs = context.getSharedPreferences(CoffeeRecs.PREFS, Context.MODE_PRIVATE)
-    private val _mode = MutableStateFlow(prefs.getString(KEY_MODE, null)?.let { runCatching { MotionMode.valueOf(it) }.getOrNull() } ?: MotionMode.SQUARE)
+    private val _mode = MutableStateFlow(MotionMode.fromName(prefs.getString(KEY_MODE, null)))
     val mode: StateFlow<MotionMode> = _mode.asStateFlow()
 
     fun setMode(mode: MotionMode) {
@@ -87,29 +102,44 @@ class MotionArtwork(private val context: Context, private val recs: CoffeeRecs, 
         _wifiOnly.value = wifiOnly
     }
 
-    /** Album ID (with the service's address and user) -> its motion artwork, or null for none. */
+    /** Song or album (with the service's address and user) -> its video, or null for none. */
     private val lookups = ConcurrentHashMap<String, Lookup>()
 
-    private class Lookup(val value: AlbumMotion?)
+    private class Lookup(val video: MotionVideo?)
 
-    /** The last [clips] result per album (and Wi-Fi setting), so a player opening on a known album lays out at once. */
+    /** The last clip per lookup (and Wi-Fi setting), so a player opening on a known song shows it at once. */
     private val resolved = ConcurrentHashMap<String, Resolved>()
 
-    /** A finished [clips] result; [clips] null for none. */
-    class Resolved(val clips: MotionClips?)
+    private class Resolved(val clip: MotionClip?)
 
-    private fun resolvedKey(song: Song): String? {
+    /** One video to look up: [id] names it in the maps, [find] asks the service, [url] is its file, [cacheKey] its key in [cache]. */
+    private class Source(val id: String, val find: suspend () -> MotionVideo?, val url: () -> HttpUrl, val cacheKey: (MotionVideo) -> String)
+
+    private fun canvasSource(song: Song): Source? {
         val api = recs.api.value ?: return null
-        return "${api.baseUrl}|${api.username}|${song.albumRemoteId}|${_wifiOnly.value}"
+        val id = song.remoteId.takeIf { _mode.value == MotionMode.CANVAS }.inLibrary() ?: return null
+        // The service may find another Canvas for the song later: the size keeps it from continuing the old file.
+        return Source("${api.baseUrl}|${api.username}|song|$id", { api.songMotion(id)?.tall }, { api.canvasVideoUrl(id) }, { "canvas:$id:${it.size}" })
     }
 
+    private fun squareSource(song: Song): Source? {
+        val api = recs.api.value ?: return null
+        val id = song.albumRemoteId.takeIf { _mode.value != MotionMode.NONE }.inLibrary() ?: return null
+        return Source("${api.baseUrl}|${api.username}|album|$id", { api.motion(id)?.square }, { api.squareVideoUrl(id) }, { "motion:$id:square" })
+    }
+
+    /** Null for provider (Octo-Fiesta) songs and albums, which never have motion artwork. */
+    private fun String?.inLibrary() = this?.takeUnless { it.startsWith("ext-") || it.startsWith("pl-") }
+
+    private fun resolvedKey(source: Source) = "${source.id}|${_wifiOnly.value}"
+
     /**
-     * [song]'s last [clips] result if it has been looked up this session (null if not yet), without
-     * waiting: whether a video is cached may have changed since, which [clips] then corrects.
+     * What this session's lookups already know of [song]'s [clips], without waiting (a video not
+     * looked up yet is null). Whether a video is cached may have changed since, which [clips] then corrects.
      */
-    fun peek(song: Song): Resolved? {
-        if (_mode.value == MotionMode.NONE || motionAlbumId(song) == null) return Resolved(null)
-        return resolvedKey(song)?.let { resolved[it] } ?: Resolved(null).takeIf { recs.api.value == null }
+    fun peek(song: Song): MotionClips {
+        fun known(source: Source?) = source?.let { resolved[resolvedKey(it)]?.clip }
+        return MotionClips(known(canvasSource(song)), known(squareSource(song)))
     }
 
     /** One instance per directory and process. */
@@ -124,43 +154,34 @@ class MotionArtwork(private val context: Context, private val recs: CoffeeRecs, 
     }
 
     /**
-     * [song]'s album videos that can play now, or null: [MotionMode.NONE], Coffee Recs not
-     * connected, a device or provider song, or no video. With [wifiOnly] on a metered network, only
-     * cached videos. Main-safe.
+     * [song]'s videos that can play now; none for [MotionMode.NONE], Coffee Recs not connected, a
+     * device or provider song, or when it has none. With [wifiOnly] on a metered network, only cached
+     * videos. Main-safe.
      */
-    suspend fun clips(song: Song): MotionClips? {
-        if (_mode.value == MotionMode.NONE) return null
-        val result = lookUp(song)
-        resolvedKey(song)?.let { resolved[it] = Resolved(result) }
-        return result
+    suspend fun clips(song: Song): MotionClips = coroutineScope {
+        val canvas = async { canvasSource(song)?.let { clip(it) } }
+        val square = async { squareSource(song)?.let { clip(it) } }
+        MotionClips(canvas.await(), square.await())
     }
 
-    private suspend fun lookUp(song: Song): MotionClips? {
-        val albumId = motionAlbumId(song) ?: return null
-        val api = recs.api.value ?: return null
-        val key = "${api.baseUrl}|${api.username}|$albumId"
+    private suspend fun clip(source: Source): MotionClip? {
+        val key = resolvedKey(source)
         // A 404 (null) is remembered; errors are retried next time.
-        val motion = if (lookups.containsKey(key)) lookups[key]?.value else try {
-            api.motion(albumId).also { lookups[key] = Lookup(it) }
+        val lookup = lookups[source.id] ?: try {
+            Lookup(source.find()).also { lookups[source.id] = it }
         } catch (e: RecsException) {
             return null
         }
-        motion ?: return null
-        val metered = _wifiOnly.value && isMetered()
-        // Opens the cache (disk) here, off the main thread, before a player reads through it.
-        suspend fun clip(variant: String, video: MotionVideo?): MotionClip? {
-            video ?: return null
-            val cacheKey = "motion:${motion.albumId}:$variant"
-            if (metered && !withContext(Dispatchers.IO) { video.size > 0 && cache.isCached(cacheKey, 0, video.size) }) return null
-            val item = MediaItem.Builder().setUri(api.motionVideoUrl(motion.albumId, variant).toString()).setCustomCacheKey(cacheKey).build()
-            return MotionClip(item, video.width, video.height)
+        val clip = lookup.video?.let { video ->
+            val cacheKey = source.cacheKey(video)
+            // Opens the cache (disk) here, off the main thread, before a player reads through it.
+            val cached = withContext(Dispatchers.IO) { video.size > 0 && cache.isCached(cacheKey, 0, video.size) }
+            if (!cached && _wifiOnly.value && isMetered()) null
+            else MotionClip(MediaItem.Builder().setUri(source.url().toString()).setCustomCacheKey(cacheKey).build(), video.width, video.height)
         }
-        withContext(Dispatchers.IO) { cache }
-        return MotionClips(clip("square", motion.square), clip("tall", motion.tall)).takeIf { it.square != null || it.tall != null }
+        resolved[key] = Resolved(clip)
+        return clip
     }
-
-    /** The server album to ask about; null for device songs and provider (Octo-Fiesta) albums, which never have one. */
-    private fun motionAlbumId(song: Song) = song.albumRemoteId?.takeUnless { it.startsWith("ext-") || it.startsWith("pl-") }
 
     private fun isMetered(): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true

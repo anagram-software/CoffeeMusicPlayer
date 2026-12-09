@@ -38,4 +38,22 @@ class RecsApiTest {
         assertFalse(ready.isUpdatingYou)
         assertEquals("Signed in as alice · 120 of 150 items matched", connectionSummary(ready))
     }
+
+    @Test fun `parses a song's Canvas and builds its signed-in video URL from the configured address`() {
+        val motion = RecsApi.json.decodeFromString(SongMotion.serializer(), """
+            {"song_id":"s1","album_id":"a1","tall":{"source":"canvas","url":"http://internal/api/v1/songs/s1/motion/tall.mp4",
+             "width":720,"height":1280,"duration":7.5,"size":1234567,"poster_url":null,"bg_color":null}}
+        """.trimIndent())
+        assertEquals(720 to 1280, motion.tall!!.width to motion.tall!!.height)
+        assertEquals(1234567L, motion.tall!!.size)
+        assertEquals("https://recs.example.com/api/v1/songs/s1/motion/tall.mp4?u=alice&t=abc123&s=c0ffee", api.canvasVideoUrl("s1").toString())
+        assertEquals("https://recs.example.com/api/v1/albums/a1/motion/square.mp4?u=alice&t=abc123&s=c0ffee", api.squareVideoUrl("a1").toString())
+    }
+
+    @Test fun `motion artwork defaults to Canvas, also for the tall mode it replaced`() {
+        assertEquals(MotionMode.CANVAS, MotionMode.fromName(null))
+        assertEquals(MotionMode.CANVAS, MotionMode.fromName("TALL"))
+        assertEquals(MotionMode.SQUARE, MotionMode.fromName("SQUARE"))
+        assertEquals(MotionMode.NONE, MotionMode.fromName("NONE"))
+    }
 }

@@ -159,8 +159,18 @@ class RecsApi(val baseUrl: String, private val credentials: SubsonicCredentials)
         if (e.status == 404) null else throw e
     }
 
-    /** A motion artwork video (MP4), signed in: carries the token, like a stream URL. */
-    fun motionVideoUrl(albumId: String, variant: String) = url("/albums/${encode(albumId)}/motion/$variant.mp4", emptyList())
+    /** The song's own motion artwork (its Spotify Canvas), or null when it has none (404). [songId] is the server's song ID. */
+    suspend fun songMotion(songId: String): SongMotion? = try {
+        get("/songs/${encode(songId)}/motion", emptyList(), SongMotion.serializer())
+    } catch (e: RecsException) {
+        if (e.status == 404) null else throw e
+    }
+
+    /** An album's square motion artwork video (MP4), signed in: carries the token, like a stream URL. */
+    fun squareVideoUrl(albumId: String) = url("/albums/${encode(albumId)}/motion/square.mp4", emptyList())
+
+    /** A song's Canvas video (MP4), signed in like [squareVideoUrl]. */
+    fun canvasVideoUrl(songId: String) = url("/songs/${encode(songId)}/motion/tall.mp4", emptyList())
 
     private fun encode(segment: String) = java.net.URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
 

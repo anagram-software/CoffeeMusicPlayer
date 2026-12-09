@@ -373,8 +373,8 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                 }
                 }
                 }
-                // Motion artwork is looked up while the song plays, so the full player opens knowing its layout.
-                MotionPrefetch(playerState.song)
+                // Motion artwork is looked up while the song plays, so the full player opens with it.
+                MotionPrefetch(playerState.song, next = playerState.queue.getOrNull(playerState.index + 1))
                 if (playerState.song != null) {
                     CoffeeTheme(seedColor = seed) {
                         PlayerSheetHost(playerSheet, initialFocus = playerFocus) {
