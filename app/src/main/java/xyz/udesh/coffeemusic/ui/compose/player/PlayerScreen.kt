@@ -8,7 +8,6 @@ import xyz.udesh.coffeemusic.R
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -44,8 +43,6 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import xyz.udesh.coffeemusic.ui.compose.OptionsExtra
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
@@ -75,6 +72,7 @@ import coil3.SingletonImageLoader
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import android.content.Context
 import androidx.compose.ui.graphics.ColorMatrix
@@ -129,6 +127,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.udesh.coffeemusic.model.Song
 import xyz.udesh.coffeemusic.playback.PlayerConnection
+import xyz.udesh.coffeemusic.ui.compose.components.PlayPauseIcon
 import xyz.udesh.coffeemusic.playback.PlayerUiState
 import xyz.udesh.coffeemusic.playback.RepeatModes
 import xyz.udesh.coffeemusic.ui.compose.LocalAppActions
@@ -424,14 +423,14 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
         IconButton(onClick = { player.previous() }, enabled = state.hasPrevious, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) {
             Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(36.dp))
         }
-        // Expressive player: round while paused, a rounded square while playing; squeezes when pressed.
+        // Expressive player: round while paused, a rounded square while playing (morphing with the icon,
+        // on the same spring); squeezes when pressed.
+        val corner by animateDpAsState(if (state.isPlaying) 24.dp else 36.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "play shape")
         FilledIconButton(onClick = { if (state.isPlaying) player.pause() else player.play() },
                 modifier = Modifier.size(72.dp).then(if (initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier),
-                shapes = IconButtonDefaults.shapes(shape = if (state.isPlaying) RoundedCornerShape(24.dp) else CircleShape,
-                        pressedShape = RoundedCornerShape(16.dp)),
+                shapes = IconButtonDefaults.shapes(shape = RoundedCornerShape(corner), pressedShape = RoundedCornerShape(16.dp)),
                 colors = IconButtonDefaults.filledIconButtonColors()) {
-            Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (state.isPlaying) "Pause" else "Play", modifier = Modifier.size(40.dp))
+            PlayPauseIcon(state.isPlaying, size = 40.dp)
         }
         IconButton(onClick = { player.next() }, enabled = state.hasNext, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) {
             Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(36.dp))

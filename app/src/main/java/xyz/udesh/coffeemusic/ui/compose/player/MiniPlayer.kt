@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import xyz.udesh.coffeemusic.playback.PlayerConnection
+import xyz.udesh.coffeemusic.ui.compose.components.PlayPauseIcon
 import xyz.udesh.coffeemusic.ui.compose.components.SongArtwork
 import xyz.udesh.coffeemusic.ui.compose.rememberPlayerState
 import org.koin.compose.koinInject
@@ -75,8 +74,7 @@ fun MiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier, containerCol
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = { if (state.isPlaying) player.pause() else player.play() }) {
-                    Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (state.isPlaying) "Pause" else "Play")
+                    PlayPauseIcon(state.isPlaying)
                 }
                 IconButton(onClick = { player.next() }, enabled = state.hasNext) { Icon(Icons.Default.SkipNext, contentDescription = "Next") }
             }
@@ -121,8 +119,7 @@ fun RailMiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier, focusReq
                     modifier = Modifier.size(48.dp), strokeWidth = 3.dp,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
             IconButton(onClick = { if (state.isPlaying) player.pause() else player.play() }) {
-                Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (state.isPlaying) "Pause" else "Play")
+                PlayPauseIcon(state.isPlaying)
             }
         }
     }
