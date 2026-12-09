@@ -55,8 +55,8 @@ fun CoffeeTheme(seedColor: Color? = null, darkTheme: Boolean = isSystemInDarkThe
     val scheme = remember(seedColor, darkTheme) {
         when {
             // TonalSpot keeps the artwork's hue (materialkolor's expressive default shifts it).
-            seedColor != null -> dynamicColorScheme(seedColor, darkTheme, style = PaletteStyle.TonalSpot,
-                    specVersion = ColorSpec.SpecVersion.Default)
+            seedColor != null -> dynamicColorScheme(seedColor, darkTheme, primary = if (darkTheme) null else lightAccent(seedColor),
+                    style = PaletteStyle.TonalSpot, specVersion = ColorSpec.SpecVersion.Default)
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
                 if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             darkTheme -> FallbackDark
@@ -69,6 +69,19 @@ fun CoffeeTheme(seedColor: Color? = null, darkTheme: Boolean = isSystemInDarkThe
     MaterialExpressiveTheme(colorScheme = animateColorScheme(scheme, animationSpec = { SongChangeFade.colorSpec }),
             motionScheme = MotionScheme.expressive(), typography = AppTypography, content = content)
 }
+
+/**
+ * The light theme's primary key colour for [seed]: its hue with the chroma capped. The primary palette keeps
+ * the seed's own chroma, so vivid reds, pinks and purples (which reach far higher chroma than blues or greens)
+ * would give near-pure accents at light tone 40 that glare against the pale, tinted player. Dark themes use a
+ * pale tone of the palette, which stays soft, so they keep the seed as it is.
+ */
+internal fun lightAccent(seed: Color): Color {
+    val hct = Hct.fromInt(seed.toArgb())
+    return Hct.from(hct.hue, minOf(hct.chroma, LIGHT_ACCENT_MAX_CHROMA), hct.tone).toColor()
+}
+
+private const val LIGHT_ACCENT_MAX_CHROMA = 56.0
 
 /**
  * How the player changes from one song to the next: artwork, backdrop, title and the artwork-seeded
