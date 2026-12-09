@@ -78,7 +78,7 @@ fun MiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier, containerCol
                     Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = if (state.isPlaying) "Pause" else "Play")
                 }
-                IconButton(onClick = { player.next() }) { Icon(Icons.Default.SkipNext, contentDescription = "Next") }
+                IconButton(onClick = { player.next() }, enabled = state.hasNext) { Icon(Icons.Default.SkipNext, contentDescription = "Next") }
             }
         }
     }

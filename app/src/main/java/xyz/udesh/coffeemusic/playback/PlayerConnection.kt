@@ -276,4 +276,10 @@ data class PlayerUiState(
         val shuffle: Boolean = false,
         /** The current song's decoded audio format; null until the player has read the stream. */
         val audioQuality: AudioQuality? = null
-)
+) {
+    // At either end of the queue there's nowhere to skip to, unless repeat all wraps around
+    // (repeat one still skips like repeat off, as Media3's seekToNext/Previous do).
+    private val wraps get() = repeatMode == RepeatModes.PREF_ALL
+    val hasPrevious get() = wraps || index > 0
+    val hasNext get() = wraps || index < queue.lastIndex
+}

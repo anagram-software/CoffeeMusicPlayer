@@ -421,7 +421,7 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
 
     @Composable
     fun Transport() {
-        IconButton(onClick = { player.previous() }, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) {
+        IconButton(onClick = { player.previous() }, enabled = state.hasPrevious, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) {
             Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(36.dp))
         }
         // Expressive player: round while paused, a rounded square while playing; squeezes when pressed.
@@ -433,7 +433,7 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
             Icon(if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = if (state.isPlaying) "Pause" else "Play", modifier = Modifier.size(40.dp))
         }
-        IconButton(onClick = { player.next() }, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) {
+        IconButton(onClick = { player.next() }, enabled = state.hasNext, modifier = Modifier.size(56.dp), shapes = IconButtonDefaults.shapes()) {
             Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(36.dp))
         }
     }
