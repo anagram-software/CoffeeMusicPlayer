@@ -71,6 +71,7 @@ import kotlinx.coroutines.coroutineScope
 import coil3.SingletonImageLoader
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -135,9 +136,24 @@ import xyz.udesh.coffeemusic.ui.compose.components.SongArtwork
 import xyz.udesh.coffeemusic.ui.compose.components.formatDuration
 import xyz.udesh.coffeemusic.ui.compose.rememberPlayerState
 import org.koin.compose.koinInject
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import xyz.udesh.coffeemusic.data.recs.MotionArtwork
+import xyz.udesh.coffeemusic.data.recs.MotionClip
+import xyz.udesh.coffeemusic.data.recs.MotionMode
+import androidx.compose.ui.platform.LocalWindowInfo
 import org.koin.compose.viewmodel.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 /**
  * Full-screen player, shown in [PlayerSheetHost], which handles dragging down and back to collapse.
@@ -177,7 +193,21 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
     val artworkBackground by viewModel.artworkBackground.collectAsStateWithLifecycle()
     // The artwork shown: the previous song's stays until the next one's has loaded, then both cross-fade.
     val artwork = rememberLoadedArtwork(song)
+    // Motion artwork (Coffee Recs). "Tall": the portrait video fills the player in place of the cover
+    // (phones and tablets held upright), over the cover stretched to fill the player until it plays (also
+    // while the album is still being looked up, which MotionPrefetch has usually done already); albums
+    // without one get the usual layout. Otherwise the cover moves ("Square").
+    val motion = rememberMotionClips(song)
+    val motionMode by koinInject<MotionArtwork>().mode.collectAsStateWithLifecycle()
+    val window = LocalWindowInfo.current.containerSize
+    val tallLayout = motionMode == MotionMode.TALL && !tv && window.height > window.width &&
+            (motion == null || motion.clips?.tall != null)
+    val tallClip = motion?.clips?.tall?.takeIf { tallLayout }
+    val squareClip = if (tallLayout) null else motion?.clips?.let { it.square ?: it.tall }
     if (artworkBackground) ArtworkBackdrop(artwork, tv)
+    AnimatedVisibility(tallLayout, Modifier.fillMaxSize(), enter = fadeIn(SongChangeFade.spec()), exit = fadeOut(SongChangeFade.spec())) {
+        TallMotion(artwork, tallClip, state.isPlaying)
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         // One foreground colour for the bar's buttons and the "Up next" title; the logo uses the accent.
         val barContent = MaterialTheme.colorScheme.onSurface
@@ -224,7 +254,7 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
                     horizontalAlignment = Alignment.CenterHorizontally) {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                     // Lyrics use the whole area; the artwork stays square within it.
-                    ArtOrLyrics(artwork, showLyrics, if (showLyrics) Modifier.fillMaxSize()
+                    ArtOrLyrics(artwork, squareClip, tallLayout, state.isPlaying, showLyrics, if (showLyrics) Modifier.fillMaxSize()
                             else Modifier.aspectRatio(1f, matchHeightConstraintsFirst = maxWidth > maxHeight))
                 }
                 Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true }
@@ -234,12 +264,12 @@ fun PlayerScreen(onCollapse: () -> Unit, initialFocus: FocusRequester? = null, v
             val wide = maxWidth > maxHeight
             if (wide) {
                 Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ArtOrLyrics(artwork, showLyrics, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
+                    ArtOrLyrics(artwork, squareClip, tallLayout, state.isPlaying, showLyrics, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
                     Column(Modifier.weight(1f)) { Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true } }
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.SpaceEvenly) {
-                    ArtOrLyrics(artwork, showLyrics, Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(1f))
+                    ArtOrLyrics(artwork, squareClip, tallLayout, state.isPlaying, showLyrics, Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(1f))
                     Controls(state, song, viewModel, showLyrics, lyricsAvailable, initialFocus) { showQueue = true }
                 }
             }
@@ -285,6 +315,49 @@ private fun ArtworkBackdrop(artwork: Any?, tv: Boolean) {
 }
 
 /**
+ * Tall motion artwork: the whole video (3:4) across the player's width from below the status bar,
+ * faded in behind the top bar (so its logo and buttons don't cover the titles and faces often at the
+ * top) and out at its bottom into the backdrop behind the song details and controls (as tall as the
+ * screen, it would be cropped to well under its width). The cover, cropped to the same box, shows
+ * until the video plays.
+ */
+@Composable
+private fun TallMotion(artwork: Any?, clip: MotionClip?, playing: Boolean) {
+    val context = LocalContext.current
+    val ratio = clip?.takeIf { it.width > 0 && it.height > 0 }?.let { it.width.toFloat() / it.height } ?: (3f / 4f)
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .fillMaxWidth().aspectRatio(ratio)
+                // Fades the top in behind the top bar and the bottom out (into whatever is behind), video included.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(TallMotionMask, blendMode = BlendMode.DstIn)
+                }) {
+            Crossfade(artwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "tall artwork") { model ->
+                // The size rememberLoadedArtwork preloads, so it shows from the memory cache.
+                AsyncImage(model = remember(model) { ImageRequest.Builder(context).data(model).size(ArtworkPreloadSize).build() },
+                        contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+            MotionArtworkVideo(clip, playing, Modifier.fillMaxSize())
+        }
+    }
+}
+
+/**
+ * [TallMotion]'s alpha mask, top to bottom: eased in over the top 22% (about the top bar's height:
+ * the bar's logo sits over the faint part), opaque, then eased out from 60%. Smoothstep stops, so
+ * neither end shows a band.
+ */
+private val TallMotionMask: Brush = run {
+    fun smooth(t: Float) = t * t * (3 - 2 * t)
+    val steps = 8
+    val fadeIn = (0..steps).map { i -> val t = i / steps.toFloat(); 0.22f * t to Color.Black.copy(alpha = smooth(t)) }
+    val fadeOut = (0..steps).map { i -> val t = i / steps.toFloat(); (0.6f + 0.4f * t) to Color.Black.copy(alpha = 1 - smooth(t)) }
+    Brush.verticalGradient(*(fadeIn + fadeOut).toTypedArray())
+}
+
+/**
  * The full player's artwork shadow (also under the lyrics card, and on the story image): a soft, near-black shadow with a hint
  * of the player's accent hue (the artwork's own colour) around the artwork's rounded square, a little lower than it, which
  * shows on light and dark backdrops alike (Material's elevation shadows, lit from above, all but
@@ -326,7 +399,7 @@ private const val BackdropSize = 48
 private fun backdropRequest(context: Context, model: Any?) = ImageRequest.Builder(context).data(model).size(BackdropSize).build()
 
 @Composable
-private fun ArtOrLyrics(artwork: Any?, showLyrics: Boolean, modifier: Modifier) {
+private fun ArtOrLyrics(artwork: Any?, motion: MotionClip?, hideArtwork: Boolean, playing: Boolean, showLyrics: Boolean, modifier: Modifier) {
     // The default transition, without clipping to the bounds (which would cut off the artwork's shadow).
     AnimatedContent(showLyrics, modifier = modifier, label = "artwork", transitionSpec = {
         (fadeIn(tween(220, delayMillis = 90)) + scaleIn(tween(220, delayMillis = 90), initialScale = 0.92f))
@@ -335,8 +408,15 @@ private fun ArtOrLyrics(artwork: Any?, showLyrics: Boolean, modifier: Modifier) 
         // The lyrics card casts the artwork's shadow too, so switching between them keeps the same depth.
         if (lyrics) LyricsPanel(Modifier.fillMaxSize().artworkShadow())
         // A soft shadow under the artwork lifts it off the backdrop (it stays put while the artwork cross-fades).
-        else Crossfade(artwork, Modifier.fillMaxSize().artworkShadow(), animationSpec = SongChangeFade.spec(), label = "song artwork") { model ->
-            ArtworkImage(model, Icons.Default.MusicNote, Modifier.fillMaxSize(), MaterialTheme.shapes.large)
+        // Hidden while a tall motion video fills the player: the space stays, so the controls don't move.
+        else Crossfade(hideArtwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "artwork shown") { hidden ->
+            if (!hidden) Box(Modifier.fillMaxSize().artworkShadow()) {
+                Crossfade(artwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "song artwork") { model ->
+                    ArtworkImage(model, Icons.Default.MusicNote, Modifier.fillMaxSize(), MaterialTheme.shapes.large)
+                }
+                // The album's square motion artwork, over the cover once it plays.
+                MotionArtworkVideo(motion, playing, Modifier.fillMaxSize(), MaterialTheme.shapes.large)
+            }
         }
     }
 }
@@ -382,6 +462,14 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
     val position by remember(song.id, state.isPlaying) { player.progress(250) }.collectAsState(initial = player.currentPosition)
     var seeking by remember { mutableStateOf(false) }
     var seekValue by remember { mutableFloatStateOf(0f) }
+    // After a drag, the seek target, shown until the polled position catches up (it would otherwise
+    // jump back to the pre-seek position for up to one poll).
+    var pendingSeek by remember(song.id) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(position, pendingSeek) {
+        val target = pendingSeek ?: return@LaunchedEffect
+        if (abs(position - target) < 1500) pendingSeek = null
+        else { delay(1000); pendingSeek = null }
+    }
     val duration = state.duration.coerceAtLeast(1)
 
     val showQuality by viewModel.showQuality.collectAsStateWithLifecycle()
@@ -457,10 +545,11 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
         } else Spacer(Modifier.height(16.dp))
         if (!tv) SongInfo(Modifier.fillMaxWidth())
         val slider = remember { SliderState() }
-        slider.value = if (seeking) seekValue else (position.toFloat() / duration).coerceIn(0f, 1f)
+        val shownPosition = pendingSeek ?: position
+        slider.value = if (seeking) seekValue else (shownPosition.toFloat() / duration).coerceIn(0f, 1f)
         val sliderInteractions = remember { MutableInteractionSource() }
         val sliderFocused by sliderInteractions.collectIsFocusedAsState()
-        val elapsed = formatDuration(if (seeking) (seekValue * duration).toLong() else position)
+        val elapsed = formatDuration(if (seeking) (seekValue * duration).toLong() else shownPosition)
         @Composable
         fun ProgressSlider(modifier: Modifier = Modifier) = Slider(
                 state = slider,
@@ -469,7 +558,11 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
                 // Only after a change: with a D-pad the slider can finish without one (focus moving onto it),
                 // which would seek to a stale value.
                 onValueChangeFinished = {
-                    if (seeking) player.currentPosition = (seekValue * duration).toLong()
+                    if (seeking) {
+                        val target = (seekValue * duration).toLong()
+                        pendingSeek = target
+                        player.currentPosition = target
+                    }
                     seeking = false
                 },
                 interactionSource = sliderInteractions,

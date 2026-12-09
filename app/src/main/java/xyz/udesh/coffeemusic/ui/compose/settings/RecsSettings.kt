@@ -30,6 +30,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.udesh.coffeemusic.data.recs.CoffeeRecs
+import xyz.udesh.coffeemusic.data.recs.MotionArtwork
+import xyz.udesh.coffeemusic.data.recs.MotionMode
 import xyz.udesh.coffeemusic.data.recs.RecsApi
 import xyz.udesh.coffeemusic.data.recs.RecsException
 import xyz.udesh.coffeemusic.data.recs.RecsStatus
@@ -52,7 +54,29 @@ fun RecsSettings() {
             trailingContent = { Switch(checked = !hidden, onCheckedChange = { recs.setDiscoverHidden(!it) }) }) { Text("Show Discover page") }
     if (hidden) return
     val current = api
-    if (current == null) RecsForm(recs) else RecsConnected(current, onDisconnect = recs::disconnect)
+    if (current == null) RecsForm(recs) else {
+        RecsConnected(current, onDisconnect = recs::disconnect)
+        MotionArtworkSetting()
+    }
+}
+
+/** Coffee Recs' motion artwork (looping album videos) in the full player: none, square or tall, and whether only on Wi-Fi. */
+@Composable
+private fun MotionArtworkSetting() {
+    val motion: MotionArtwork = koinInject()
+    val mode by motion.mode.collectAsStateWithLifecycle()
+    val wifiOnly by motion.wifiOnly.collectAsStateWithLifecycle()
+    var choosing by remember { mutableStateOf(false) }
+    ListItem(onClick = { choosing = true }, supportingContent = { Text("Animated album artwork in the player, where Coffee Recs has it · ${mode.label}") }) {
+        Text("Motion artwork")
+    }
+    if (mode != MotionMode.NONE) ListItem(
+            onClick = { motion.setWifiOnly(!wifiOnly) },
+            supportingContent = { Text("On mobile data, only videos already on this device play. Videos are usually 5 to 40 MB each and are kept for replays.") },
+            trailingContent = { Switch(checked = wifiOnly, onCheckedChange = motion::setWifiOnly) }) { Text("Motion artwork on Wi-Fi only") }
+    if (choosing) ChoiceDialog("Motion artwork", MotionMode.entries.map { it to it.label }, mode, onDismiss = { choosing = false },
+            description = "Albums without a video keep the still cover. Tall is used with the screen upright.",
+            supporting = { it.description }) { motion.setMode(it) }
 }
 
 /** "Signed in as alice · 120 of 150 items matched", or that the first lists are being prepared. */

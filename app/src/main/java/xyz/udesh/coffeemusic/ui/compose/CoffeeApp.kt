@@ -1,5 +1,6 @@
 package xyz.udesh.coffeemusic.ui.compose
 
+import xyz.udesh.coffeemusic.ui.compose.player.MotionPrefetch
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -372,6 +373,8 @@ fun CoffeeApp(onDeleteSongs: (List<Song>) -> Unit, playerExpandedRequest: Boolea
                 }
                 }
                 }
+                // Motion artwork is looked up while the song plays, so the full player opens knowing its layout.
+                MotionPrefetch(playerState.song)
                 if (playerState.song != null) {
                     CoffeeTheme(seedColor = seed) {
                         PlayerSheetHost(playerSheet, initialFocus = playerFocus) {

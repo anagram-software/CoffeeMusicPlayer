@@ -18,6 +18,9 @@ import xyz.udesh.coffeemusic.playback.QueueStore
 import org.koin.dsl.module
 import xyz.udesh.coffeemusic.data.usage.DataUsage
 import xyz.udesh.coffeemusic.data.recs.CoffeeRecs
+import xyz.udesh.coffeemusic.data.recs.MotionArtwork
+import androidx.media3.database.DatabaseProvider
+import androidx.media3.database.StandaloneDatabaseProvider
 
 /**
 * Created by Udathari on 1/14/2018.
@@ -51,7 +54,10 @@ val repositoryModule = module {
 
     single { MusicSourceStore(get(), get()) }
 
-    single { DownloadRepository(get(), get()) }
+    // Media3's database (exoplayer_internal.db), shared by the download and motion artwork caches.
+    single { media3Database(get()) }
+    single { DownloadRepository(get(), get(), get()) }
+    single { MotionArtwork(get(), get(), get()) }
     single { DataUsage(get()) }
 
     single { MusicSourceSwitcher(get(), get(), get(), get(), get(), get()) }
@@ -68,3 +74,6 @@ internal val MIGRATION_1_2 = object : Migration(1, 2) {
         db.execSQL("UPDATE playlists SET date_modified = date_added")
     }
 }
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun media3Database(context: android.content.Context): DatabaseProvider = StandaloneDatabaseProvider(context)

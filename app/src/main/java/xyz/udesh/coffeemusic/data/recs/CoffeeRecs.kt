@@ -275,7 +275,7 @@ class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
     }
 
     companion object {
-        private const val PREFS = "recs"
+        internal const val PREFS = "recs"
         private const val KEY_URL = "url"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_HIDDEN = "discover_hidden"

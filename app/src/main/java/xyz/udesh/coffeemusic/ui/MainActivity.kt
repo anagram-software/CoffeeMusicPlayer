@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import xyz.udesh.coffeemusic.ui.compose.player.ProvideMotionPlayers
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -63,7 +64,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
 
-        setContent { CoffeeApp(onDeleteSongs = ::deleteSongs) }
+        setContent { ProvideMotionPlayers { CoffeeApp(onDeleteSongs = ::deleteSongs) } }
 
         handleIntent(intent)
         when {

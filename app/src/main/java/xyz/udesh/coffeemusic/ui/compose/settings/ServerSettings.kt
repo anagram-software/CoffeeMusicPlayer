@@ -155,7 +155,7 @@ internal fun trackDataEstimate(kbps: Int): String? {
 }
 
 @Composable
-private fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, selected: T, onDismiss: () -> Unit,
+internal fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, selected: T, onDismiss: () -> Unit,
                              description: String? = null, supporting: ((T) -> String?)? = null, onSelect: (T) -> Unit) {
     AlertDialog(
             onDismissRequest = onDismiss,

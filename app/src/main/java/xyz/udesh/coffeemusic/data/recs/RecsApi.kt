@@ -149,6 +149,21 @@ class RecsApi(val baseUrl: String, private val credentials: SubsonicCredentials)
 
     suspend fun status(): RecsStatus = get("/status", emptyList(), RecsStatus.serializer())
 
+    /**
+     * The album's motion artwork, or null when it has none (404). [albumId] is the server's album ID
+     * (a song's albumId).
+     */
+    suspend fun motion(albumId: String): AlbumMotion? = try {
+        get("/albums/${encode(albumId)}/motion", emptyList(), AlbumMotion.serializer())
+    } catch (e: RecsException) {
+        if (e.status == 404) null else throw e
+    }
+
+    /** A motion artwork video (MP4), signed in: carries the token, like a stream URL. */
+    fun motionVideoUrl(albumId: String, variant: String) = url("/albums/${encode(albumId)}/motion/$variant.mp4", emptyList())
+
+    private fun encode(segment: String) = java.net.URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
+
     private suspend fun <T> get(path: String, params: List<Pair<String, String>>, serializer: KSerializer<T>): T =
             execute(Request.Builder().url(url(path, params)), serializer)
 

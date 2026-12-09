@@ -7,7 +7,7 @@ import androidx.annotation.OptIn
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.database.DatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.NoOpCacheEvictor
@@ -92,13 +92,11 @@ fun downloadSummary(songs: List<Song>, downloads: Map<String, SongDownload>): Do
  * Use from the main thread (Media3's DownloadManager lives there).
  */
 @OptIn(UnstableApi::class)
-class DownloadRepository(private val context: Context, private val subsonic: SubsonicRepository) {
+class DownloadRepository(private val context: Context, private val subsonic: SubsonicRepository, private val databaseProvider: DatabaseProvider) {
 
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val json = Json { ignoreUnknownKeys = true }
-
-    private val databaseProvider by lazy { StandaloneDatabaseProvider(context) }
 
     /** Downloaded audio. One instance per directory and process: playback and downloads share it. */
     val cache: Cache by lazy {
