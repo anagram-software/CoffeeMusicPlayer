@@ -97,7 +97,12 @@ data class RecsStatus(
         val user: RecsUser = RecsUser(),
         /** Users whose lists are being recomputed right now (yours, if you're in it). */
         val updating: List<String> = emptyList(),
+        /** What this Coffee Recs offers beyond recommendations, e.g. "listens", "stats", "now_playing" (older versions: none). */
+        val features: List<String> = emptyList(),
 ) {
+    /** Takes listens and gives listening stats ([ListenService.COFFEE_RECS][xyz.udesh.coffeemusic.data.listens.ListenService]). */
+    val supportsListens: Boolean get() = FEATURE_LISTENS in features && FEATURE_STATS in features
+
     /** Your lists are being recomputed (after feedback, or the first sign-in). */
     val isUpdatingYou: Boolean get() = !user.isReady || user.username in updating
 }
@@ -121,6 +126,10 @@ data class RecsUser(
     }
 }
 
+internal const val FEATURE_LISTENS = "listens"
+internal const val FEATURE_STATS = "stats"
+internal const val FEATURE_NOW_PLAYING = "now_playing"
+
 @Serializable
 data class RecsLibraryStatus(val artists: Int = 0, val albums: Int = 0, val confirmed: Int = 0)
 
@@ -128,6 +137,12 @@ data class RecsLibraryStatus(val artists: Int = 0, val albums: Int = 0, val conf
 class RecsException(val status: Int, message: String) : Exception(message) {
     /** The service couldn't confirm the sign-in with its Navidrome (wrong server, or it refused). */
     val isAuthError get() = status == 401
+
+    /**
+     * Worth sending again later: offline, Coffee Recs or its Navidrome down (5xx), the sign-in not
+     * confirmed (401: Coffee Recs doesn't sign the user out), or a version without the route yet (404).
+     */
+    val isRetryable get() = status == 0 || status == 401 || status == 404 || status >= 500
 }
 
 /** Calls to one Coffee Recs instance, signed in as [credentials]' user. Main-safe; throws [RecsException]. */
@@ -148,6 +163,23 @@ class RecsApi(val baseUrl: String, private val credentials: SubsonicCredentials)
     }
 
     suspend fun status(): RecsStatus = get("/status", emptyList(), RecsStatus.serializer())
+
+    /** Stores 1 to 100 listens; a listen sent again is counted once. */
+    suspend fun submitListens(listens: List<RecsListen>): RecsListensResult =
+            post("/listens", json.encodeToString(RecsListenBatch.serializer(), RecsListenBatch(listens)), RecsListensResult.serializer())
+
+    /** What's playing now (kept by the service until the song would end, never stored). */
+    suspend fun nowPlaying(playing: RecsNowPlaying) {
+        call(Request.Builder().url(url("/listens/now-playing", emptyList()))
+                .post(json.encodeToString(RecsNowPlaying.serializer(), playing).toRequestBody(JSON_TYPE)))
+    }
+
+    /** Live listening stats: all time, and the last 7 days, with [limit] items per top list. */
+    suspend fun stats(limit: Int = 5): RecsStats =
+            get("/stats", listOf("ranges" to "$RANGE_ALL_TIME,$RANGE_WEEK", "limit" to "$limit"), RecsStats.serializer())
+
+    private suspend fun <T> post(path: String, body: String, serializer: KSerializer<T>): T =
+            execute(Request.Builder().url(url(path, emptyList())).post(body.toRequestBody(JSON_TYPE)), serializer)
 
     /**
      * The album's motion artwork, or null when it has none (404). [albumId] is the server's album ID
@@ -187,6 +219,16 @@ class RecsApi(val baseUrl: String, private val credentials: SubsonicCredentials)
             }?.build() ?: throw RecsException(0, "The Coffee Recs address isn't valid")
 
     private suspend fun <T> execute(builder: Request.Builder, serializer: KSerializer<T>): T = withContext(Dispatchers.IO) {
+        val body = call(builder)
+        try {
+            json.decodeFromString(serializer, body)
+        } catch (e: IllegalArgumentException) {
+            throw RecsException(0, "Unexpected response from Coffee Recs")
+        }
+    }
+
+    /** Sends the request; returns the body of a 2xx response, else throws [RecsException]. */
+    private suspend fun call(builder: Request.Builder): String = withContext(Dispatchers.IO) {
         builder.header("User-Agent", MetaBrainz.USER_AGENT)
         val (code, body) = try {
             Http.client.newCall(builder.build()).execute().use { it.code to it.body.string() }
@@ -200,11 +242,7 @@ class RecsApi(val baseUrl: String, private val credentials: SubsonicCredentials)
             val detail = runCatching { (json.parseToJsonElement(body).jsonObject["detail"] as? JsonPrimitive)?.contentOrNull }.getOrNull()
             throw RecsException(code, detail?.let { "Coffee Recs: $it" } ?: "Coffee Recs returned HTTP $code")
         }
-        try {
-            json.decodeFromString(serializer, body)
-        } catch (e: IllegalArgumentException) {
-            throw RecsException(0, "Unexpected response from Coffee Recs")
-        }
+        body
     }
 
     companion object {

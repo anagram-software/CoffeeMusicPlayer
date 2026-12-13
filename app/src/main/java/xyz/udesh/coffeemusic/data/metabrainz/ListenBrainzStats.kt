@@ -5,36 +5,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
-
-/** A ListenBrainz user's listening stats, as shown on Home. */
-data class ListenBrainzStats(
-        val name: String,
-        val profileUrl: String,
-        /** All listens ever submitted. */
-        val listens: Long,
-        /** All-time distinct artists, albums (release groups) and tracks (recordings). */
-        val artists: Long,
-        val albums: Long,
-        val tracks: Long,
-        /** Last week's top album; null if there were no listens (or stats aren't calculated yet). */
-        val topAlbum: TopItem?,
-        /** Last week's top artists and tracks (up to 5 each). */
-        val topArtists: List<TopItem>,
-        val topTracks: List<TopItem>,
-        /** The all-time top artist. */
-        val topArtistAllTime: TopItem? = null
-) {
-    val topTrack: TopItem? get() = topTracks.firstOrNull()
-}
-
-/**
- * An album, track or artist (by [artist]), with its listen count for the period and artwork if
- * there is some: [imageUrl] (Cover Art Archive), or [artwork], a Coil model shown instead (e.g. the
- * music server's artist picture).
- */
-data class TopItem(val name: String, val artist: String?, val plays: Long, val imageUrl: String? = null, val artwork: Any? = null) {
-    val image: Any? get() = artwork ?: imageUrl
-}
+import xyz.udesh.coffeemusic.data.listens.ListenService
+import xyz.udesh.coffeemusic.data.listens.ListeningStats
+import xyz.udesh.coffeemusic.data.listens.TopItem
 
 /**
  * Loads the user's stats from ListenBrainz: the listen count, all-time totals and top artist, and
@@ -43,7 +16,7 @@ data class TopItem(val name: String, val artist: String?, val plays: Long, val i
  * listened album. Calls run one after another (ListenBrainz asks clients not to burst). Public
  * data, but the token is sent for its higher rate limit. Throws [MetaBrainzException].
  */
-suspend fun ListenBrainzAccount.loadStats(limit: Int = 5, artistArtwork: suspend (String) -> Any? = { null }): ListenBrainzStats? {
+suspend fun ListenBrainzAccount.loadStats(limit: Int = 5, artistArtwork: suspend (String) -> Any? = { null }): ListeningStats? {
     val user = user.value ?: return null
     val token = token
     suspend fun stat(kind: String, range: String, count: Int) =
@@ -73,7 +46,8 @@ suspend fun ListenBrainzAccount.loadStats(limit: Int = 5, artistArtwork: suspend
 object ListenBrainzStatsParser {
 
     fun stats(user: ListenBrainzUser, listenCount: JsonObject?, allArtists: JsonObject?, allAlbums: JsonObject?, allTracks: JsonObject?,
-              weekArtists: JsonObject?, weekAlbums: JsonObject?, weekTracks: JsonObject?): ListenBrainzStats = ListenBrainzStats(
+              weekArtists: JsonObject?, weekAlbums: JsonObject?, weekTracks: JsonObject?): ListeningStats = ListeningStats(
+            service = ListenService.LISTENBRAINZ,
             name = user.name,
             profileUrl = user.profileUrl,
             listens = listenCount.payload()?.long("count") ?: 0,

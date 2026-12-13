@@ -47,22 +47,22 @@ import org.koin.compose.viewmodel.koinViewModel
 
 private val CardWidth = 150.dp
 
-/** Home: recently played, playlists, recently added and most played of the current music source, then the user's ListenBrainz stats if connected. */
+/** Home: recently played, playlists, recently added and most played of the current music source, then the listening stats (ListenBrainz or Coffee Recs) if connected. */
 @Composable
-fun HomeScreen(viewModel: HomeViewModel = koinViewModel(), statsViewModel: ListenBrainzStatsViewModel = koinViewModel()) {
+fun HomeScreen(viewModel: HomeViewModel = koinViewModel(), statsViewModel: ListeningStatsViewModel = koinViewModel()) {
     val content by viewModel.content.collectAsStateWithLifecycle()
     val listenStats by statsViewModel.state.collectAsStateWithLifecycle()
-    // Fetch the ListenBrainz stats each time Home is navigated to (not when the app just comes back to
+    // Fetch the listening stats each time Home is navigated to (not when the app just comes back to
     // the foreground); scrobbles in between update the listen count locally.
     LaunchedEffect(Unit) { statsViewModel.refresh() }
     val actions = LocalAppActions.current
     // On the device, the album rows come from the smart playlists, which "See all" opens.
     fun seeAll(type: Int): (() -> Unit)? = if (viewModel.isServer) null else ({ actions.openPlaylist(Playlist(type)) })
 
-    // Pull to refresh fetches the server's sections and the ListenBrainz stats (device music updates by itself).
+    // Pull to refresh fetches the server's sections and the listening stats (device music updates by itself).
     val homeRefreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val statsRefreshing by statsViewModel.refreshing.collectAsStateWithLifecycle()
-    val canRefresh = viewModel.isServer || listenStats != ListenBrainzStatsState.Hidden
+    val canRefresh = viewModel.isServer || listenStats != ListeningStatsState.Hidden
     val refresh = {
         if (viewModel.isServer) viewModel.refresh()
         statsViewModel.pullRefresh()
@@ -89,7 +89,7 @@ fun HomeScreen(viewModel: HomeViewModel = koinViewModel(), statsViewModel: Liste
                     playlistSection(c.playlists, actions)
                     albumSection("Recently added", c.recentlyAdded, actions, seeAll(Playlist.RECENTLY_ADDED))
                     albumSection("Most played", c.mostPlayed, actions, seeAll(Playlist.MOST_PLAYED))
-                    listenBrainzSection(listenStats, onRetry = { statsViewModel.refresh() })
+                    listeningStatsSection(listenStats, onRetry = { statsViewModel.refresh() })
                 }
             }
         }

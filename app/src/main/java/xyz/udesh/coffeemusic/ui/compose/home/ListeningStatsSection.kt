@@ -54,8 +54,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
-import xyz.udesh.coffeemusic.data.metabrainz.ListenBrainzStats
-import xyz.udesh.coffeemusic.data.metabrainz.TopItem
+import xyz.udesh.coffeemusic.data.listens.ListeningStats
+import xyz.udesh.coffeemusic.data.listens.TopItem
 import xyz.udesh.coffeemusic.ui.compose.components.PageLoadingIndicator
 import java.text.NumberFormat
 
@@ -64,19 +64,20 @@ private val CarouselHeight = 220.dp
 private val SectionGap = 24.dp
 
 /**
- * The connected ListenBrainz user's stats: a Material 3 multi-browse carousel (their
- * totals, the all-time top artist, and this week's top album and song), then this week's top 5 artists and songs. Nothing when not connected.
+ * The user's stats from the listen service in use (ListenBrainz or Coffee Recs): a Material 3
+ * multi-browse carousel (their totals, the all-time top artist, and the week's top album and
+ * song), then the week's top 5 artists and songs. Nothing when not connected.
  */
-fun LazyListScope.listenBrainzSection(state: ListenBrainzStatsState, onRetry: () -> Unit) {
-    if (state == ListenBrainzStatsState.Hidden) return
-    item(key = "listenbrainz") {
+fun LazyListScope.listeningStatsSection(state: ListeningStatsState, onRetry: () -> Unit) {
+    if (state == ListeningStatsState.Hidden) return
+    item(key = "listening-stats") {
         Box(Modifier.padding(top = SectionGap, bottom = SectionGap)) {
             when (state) {
-                is ListenBrainzStatsState.Loaded -> StatsCarousel(state.stats)
-                is ListenBrainzStatsState.Failed -> Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large,
+                is ListeningStatsState.Loaded -> StatsCarousel(state.stats)
+                is ListeningStatsState.Failed -> Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Couldn't load your ListenBrainz stats", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+                        Text("Couldn't load your ${state.service.label} stats", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = onRetry) { Text("Retry") }
                     }
@@ -85,17 +86,17 @@ fun LazyListScope.listenBrainzSection(state: ListenBrainzStatsState, onRetry: ()
             }
         }
     }
-    val stats = (state as? ListenBrainzStatsState.Loaded)?.stats ?: return
-    item(key = "listenbrainz:top") {
+    val stats = (state as? ListeningStatsState.Loaded)?.stats ?: return
+    item(key = "listening-stats:top") {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.extraLarge,
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 val numbers = remember { NumberFormat.getIntegerInstance() }
                 val hasLists = stats.topArtists.isNotEmpty() || stats.topTracks.isNotEmpty()
-                TopList("Top artists this week", stats.topArtists, numbers)
+                TopList("Top artists ${stats.thisWeek}", stats.topArtists, numbers)
                 if (stats.topArtists.isNotEmpty() && stats.topTracks.isNotEmpty())
                     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                TopList("Top songs this week", stats.topTracks, numbers)
+                TopList("Top songs ${stats.thisWeek}", stats.topTracks, numbers)
                 if (hasLists) HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 ProfileFooter(stats)
             }
@@ -127,17 +128,17 @@ private sealed interface StatsPage {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StatsCarousel(stats: ListenBrainzStats) {
+private fun StatsCarousel(stats: ListeningStats) {
     val pages = remember(stats) {
         listOfNotNull(StatsPage.Totals,
                 stats.topArtistAllTime?.let {
                     StatsPage.Art(it.plays, plays(it.plays), "All time", "Top artist", it, Icons.Default.Person, StatsPage.Palette.Surface)
                 },
                 stats.topAlbum?.let {
-                    StatsPage.Art(it.plays, plays(it.plays), "Weekly", "Top album", it, Icons.Default.Album, StatsPage.Palette.Tertiary)
+                    StatsPage.Art(it.plays, plays(it.plays), stats.weekly, "Top album", it, Icons.Default.Album, StatsPage.Palette.Tertiary)
                 },
                 stats.topTrack?.let {
-                    StatsPage.Art(it.plays, plays(it.plays), "Weekly", "Top song", it, Icons.Default.MusicNote, StatsPage.Palette.Secondary)
+                    StatsPage.Art(it.plays, plays(it.plays), stats.weekly, "Top song", it, Icons.Default.MusicNote, StatsPage.Palette.Secondary)
                 })
     }
     // Each item's artwork gets a different random shape, picked once per visit to Home (not on every refresh).
@@ -165,13 +166,15 @@ private fun plays(n: Long) = if (n == 1L) "play" else "plays"
 
 /** Totals: everything listened to, and the album, artist and track counts. */
 @Composable
-private fun CarouselItemScope.TotalsItem(stats: ListenBrainzStats) {
+private fun CarouselItemScope.TotalsItem(stats: ListeningStats) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().maskClip(MaterialTheme.shapes.extraLarge).background(colors.primaryContainer).padding(20.dp)) {
         Text(numbers.format(stats.listens), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold,
                 color = colors.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("Listened", style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer.copy(alpha = 0.75f), maxLines = 1)
+        // Coffee Recs imports the music server's play history when it first sees the user.
+        Text(if (stats.importing) "Listened · importing history" else "Listened", style = MaterialTheme.typography.labelLarge,
+                color = colors.onPrimaryContainer.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Stat(numbers.format(stats.albums), "Albums", Modifier.weight(1f))
@@ -181,18 +184,19 @@ private fun CarouselItemScope.TotalsItem(stats: ListenBrainzStats) {
     }
 }
 
-/** The user's ListenBrainz name, and a button that opens their profile. */
+/** The user's name on the service, and a button that opens their profile if it has one. */
 @Composable
-private fun ProfileFooter(stats: ListenBrainzStats) {
+private fun ProfileFooter(stats: ListeningStats) {
     val context = LocalContext.current
-    val openProfile = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, stats.profileUrl.toUri())) }; Unit }
+    val profile = stats.profileUrl
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(stats.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("ListenBrainz", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(stats.service.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        IconButton(onClick = openProfile, shapes = IconButtonDefaults.shapes()) {
-            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open ListenBrainz profile")
+        if (profile != null) IconButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, profile.toUri())) } },
+                shapes = IconButtonDefaults.shapes()) {
+            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open ${stats.service.label} profile")
         }
     }
 }

@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
 import xyz.udesh.coffeemusic.BuildConfig
+import xyz.udesh.coffeemusic.data.listens.ListenService
+import xyz.udesh.coffeemusic.data.listens.ListenServiceStore
 import xyz.udesh.coffeemusic.data.source.MusicSourceStore
 import xyz.udesh.coffeemusic.model.Song
 import xyz.udesh.coffeemusic.utils.PreferenceUtil
@@ -42,10 +44,11 @@ data class PendingListen(
  * server songs alike. "Playing now" is best effort; listens are queued on disk first, so plays
  * made offline (or while ListenBrainz is down) are sent later (one as `single`, several as
  * `import`, up to [BATCH_SIZE]) when the next play is submitted or playback starts. [enabled] is
- * off by default for a music server, which usually submits listens itself.
+ * off by default for a music server, which usually submits listens itself. Nothing is sent while
+ * Coffee Recs is the [ListenService] in use (listens queued before stay for when it's ListenBrainz again).
  */
 class ListenBrainzScrobbler(context: Context, private val account: ListenBrainzAccount, private val settings: SharedPreferences,
-                            private val sourceStore: MusicSourceStore) {
+                            private val sourceStore: MusicSourceStore, private val service: ListenServiceStore) {
 
     /** Same file as the account, so disconnecting (which clears it) drops the queue too. */
     private val prefs = context.getSharedPreferences("listenbrainz", Context.MODE_PRIVATE)
@@ -62,7 +65,8 @@ class ListenBrainzScrobbler(context: Context, private val account: ListenBrainzA
         get() = settings.getBoolean(PreferenceUtil.PREF_LISTENBRAINZ_SCROBBLE, !sourceStore.isServer)
         set(value) = settings.edit { putBoolean(PreferenceUtil.PREF_LISTENBRAINZ_SCROBBLE, value) }
 
-    private val active: Boolean get() = enabled && account.isConnected
+    /** Only while ListenBrainz is the [ListenService] in use (Coffee Recs replaces it, never both). */
+    private val active: Boolean get() = enabled && account.isConnected && service.current == ListenService.LISTENBRAINZ
 
     fun nowPlaying(song: Song) {
         if (!active) return

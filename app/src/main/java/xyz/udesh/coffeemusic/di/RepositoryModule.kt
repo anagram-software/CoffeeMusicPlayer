@@ -18,6 +18,8 @@ import xyz.udesh.coffeemusic.playback.QueueStore
 import org.koin.dsl.module
 import xyz.udesh.coffeemusic.data.usage.DataUsage
 import xyz.udesh.coffeemusic.data.recs.CoffeeRecs
+import xyz.udesh.coffeemusic.data.recs.RecsScrobbler
+import xyz.udesh.coffeemusic.data.listens.ListenServiceStore
 import xyz.udesh.coffeemusic.data.recs.MotionArtwork
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -50,7 +52,11 @@ val repositoryModule = module {
 
     single { CoffeeRecs(get(), get()) }
 
-    single { ListenBrainzScrobbler(get(), get(), get(), get()) }
+    single { ListenServiceStore(get(), get()) }
+
+    // One of these sends listens: the ListenService in use.
+    single { ListenBrainzScrobbler(get(), get(), get(), get(), get()) }
+    single { RecsScrobbler(get(), get(), get(), get()) }
 
     single { MusicSourceStore(get(), get()) }
 

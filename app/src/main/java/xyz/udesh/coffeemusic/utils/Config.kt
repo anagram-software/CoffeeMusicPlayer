@@ -31,4 +31,6 @@ object PreferenceUtil {
     const val  DEFAULT_ARTWORK_BACKGROUND = true
     /** Submit listens to the connected ListenBrainz account (default: off for a music server, which usually does it, on for device music). */
     const val  PREF_LISTENBRAINZ_SCROBBLE = "pref_listenbrainz_scrobble"
+    /** Submit listens to Coffee Recs while it's the listen service in use (default on). */
+    const val  PREF_RECS_SCROBBLE = "pref_recs_scrobble"
 }

@@ -29,6 +29,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import xyz.udesh.coffeemusic.data.listens.ListenService
+import xyz.udesh.coffeemusic.data.listens.ListenServiceStore
 import xyz.udesh.coffeemusic.data.recs.CoffeeRecs
 import xyz.udesh.coffeemusic.data.recs.MotionArtwork
 import xyz.udesh.coffeemusic.data.recs.MotionMode
@@ -41,7 +43,8 @@ import org.koin.compose.koinInject
 /**
  * The Discover page switch, then the Coffee Recs address (music server source only). Coffee Recs
  * signs in with the music server account, so connecting only needs the address; disconnecting
- * stops sending it the token. With the page off, the connection settings are hidden.
+ * stops sending it the token. With the page off, the connection settings are hidden, unless
+ * Coffee Recs is the listen service.
  */
 @Composable
 fun RecsSettings() {
@@ -52,7 +55,9 @@ fun RecsSettings() {
             onClick = { recs.setDiscoverHidden(!hidden) },
             supportingContent = { Text("Recommendations from Coffee Recs in the navigation bar") },
             trailingContent = { Switch(checked = !hidden, onCheckedChange = { recs.setDiscoverHidden(!it) }) }) { Text("Show Discover page") }
-    if (hidden) return
+    // The connection stays reachable while Coffee Recs is the listen service, Discover page or not.
+    val listenService by koinInject<ListenServiceStore>().selected.collectAsStateWithLifecycle()
+    if (hidden && listenService != ListenService.COFFEE_RECS) return
     val current = api
     if (current == null) RecsForm(recs) else {
         RecsConnected(current, onDisconnect = recs::disconnect)

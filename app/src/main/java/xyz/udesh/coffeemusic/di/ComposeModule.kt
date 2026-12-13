@@ -9,7 +9,7 @@ import xyz.udesh.coffeemusic.ui.compose.detail.PlaylistsViewModel
 import xyz.udesh.coffeemusic.ui.compose.detail.SearchViewModel
 import xyz.udesh.coffeemusic.ui.compose.editor.EditorScreenViewModel
 import xyz.udesh.coffeemusic.ui.compose.home.HomeViewModel
-import xyz.udesh.coffeemusic.ui.compose.home.ListenBrainzStatsViewModel
+import xyz.udesh.coffeemusic.ui.compose.home.ListeningStatsViewModel
 import xyz.udesh.coffeemusic.ui.compose.library.LibraryViewModel
 import xyz.udesh.coffeemusic.ui.compose.library.LibraryOverviewViewModel
 import xyz.udesh.coffeemusic.ui.compose.library.ServerLibraryViewModel
@@ -27,7 +27,7 @@ val composeModule = module {
     viewModel { LibraryViewModel(get()) }
     viewModel { LibraryOverviewViewModel(get(), get(), get()) }
     viewModel { HomeViewModel(get(), get(), get()) }
-    viewModel { ListenBrainzStatsViewModel(get(), get(), get(), get()) }
+    viewModel { ListeningStatsViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { PlaylistsViewModel(get(), get(), get(), get()) }
     viewModel { SearchViewModel(get(), get(), get()) }
     viewModel { (albumId: Long, remoteId: String?) -> AlbumDetailViewModel(albumId, remoteId, get(), get()) }

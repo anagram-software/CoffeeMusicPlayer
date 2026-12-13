@@ -32,6 +32,7 @@ import xyz.udesh.coffeemusic.data.MediaRepository
 import xyz.udesh.coffeemusic.data.source.MusicSourceStore
 import xyz.udesh.coffeemusic.data.download.DownloadRepository
 import xyz.udesh.coffeemusic.data.metabrainz.ListenBrainzScrobbler
+import xyz.udesh.coffeemusic.data.recs.RecsScrobbler
 import xyz.udesh.coffeemusic.data.subsonic.SubsonicRepository
 import xyz.udesh.coffeemusic.ui.MainActivity
 import xyz.udesh.coffeemusic.utils.PreferenceUtil
@@ -66,6 +67,7 @@ class PlaybackService : MediaLibraryService() {
     private val sourceStore: MusicSourceStore by inject()
     private val downloads: DownloadRepository by inject()
     private val listenBrainz: ListenBrainzScrobbler by inject()
+    private val recsScrobbler: RecsScrobbler by inject()
 
     /** Listening time of the current play, for ListenBrainz listens. */
     private val scrobbles = ScrobbleTracker()
@@ -98,6 +100,7 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(playerListener)
         // Send plays queued while offline.
         listenBrainz.flush()
+        recsScrobbler.flush()
 
         val sessionActivity = PendingIntent.getActivity(this, 0,
                 Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -220,10 +223,14 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    /** Submits the current play to ListenBrainz once it has been listened to long enough ([ScrobbleTracker]). */
+    /**
+     * Submits the current play once it has been listened to long enough ([ScrobbleTracker]), to the
+     * listen service in use (each scrobbler sends only while it's the chosen one).
+     */
     private fun scrobbleIfDue() {
         val play = scrobbles.due(SystemClock.elapsedRealtime()) ?: return
         listenBrainz.scrobble(play.song, play.startedAtSec)
+        recsScrobbler.scrobble(play.song, play.startedAtSec)
     }
 
     private fun sendNowPlaying() {
@@ -231,6 +238,7 @@ class PlaybackService : MediaLibraryService() {
         val song = player.currentMediaItem?.toSong() ?: return
         nowPlayingSent = true
         listenBrainz.nowPlaying(song)
+        recsScrobbler.nowPlaying(song, player.currentPosition)
     }
 
     private fun countPlay(item: MediaItem) {
