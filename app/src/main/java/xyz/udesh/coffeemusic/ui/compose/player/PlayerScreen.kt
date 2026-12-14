@@ -1,5 +1,6 @@
 package xyz.udesh.coffeemusic.ui.compose.player
 
+import xyz.udesh.coffeemusic.utils.AudioOutput
 import xyz.udesh.coffeemusic.ui.compose.components.rememberOptionsAnchor
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
@@ -46,6 +47,7 @@ import xyz.udesh.coffeemusic.ui.compose.OptionsExtra
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -577,11 +579,15 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
                 Transport()
                 RepeatButton(state)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(20.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 if (lyricsAvailable) TextButton(onClick = { viewModel.toggleLyrics() }) {
                     Icon(Icons.Default.Lyrics, contentDescription = null); Spacer(Modifier.size(8.dp))
                     Text(if (showLyrics) "Artwork" else "Lyrics")
+                }
+                val context = LocalContext.current
+                IconButton(onClick = { AudioOutput.showSwitcher(context) }, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.Default.Cast, contentDescription = "Audio output", tint = MaterialTheme.colorScheme.primary)
                 }
                 TextButton(onClick = onQueue) {
                     Icon(xyz.udesh.coffeemusic.ui.compose.components.QueueIcon, contentDescription = null); Spacer(Modifier.size(8.dp))
