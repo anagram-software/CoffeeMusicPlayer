@@ -4,7 +4,9 @@ package xyz.udesh.coffeemusic.ui.compose.discover
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import xyz.udesh.coffeemusic.data.recs.CachedSection
 import xyz.udesh.coffeemusic.data.recs.CoffeeRecs
+import xyz.udesh.coffeemusic.data.recs.DiscoverCache
 import xyz.udesh.coffeemusic.data.recs.RecCategory
 import xyz.udesh.coffeemusic.data.recs.RecItem
 import xyz.udesh.coffeemusic.data.recs.RecKind
@@ -63,21 +65,28 @@ class DiscoverViewModel(private val recs: CoffeeRecs) : ViewModel() {
     val state: StateFlow<DiscoverState> = combine(recs.api, reload) { api, _ -> api }.flatMapLatest { api ->
         if (api == null) flowOf(DiscoverState.NotSetUp)
         else flow<Pair<List<DiscoverSection>, Boolean>?> {
+            val owner = DiscoverCache.owner(api)
             val refreshing = refresher.isRefreshing
-            if (!refreshing) emit(null)
+            // The lists as last loaded show at once (else the spinner) until the service answers.
+            val cached = recs.discoverCache.read(owner)
+            if (!refreshing) emit(cached?.let { cachedSections(it) to false })
             recs.ensureFeedbackLoaded()
-            val (sections, ready) = refresher.track {
+            val (loaded, ready) = refresher.track {
                 coroutineScope {
                     val ready = async { isReady() }
                     loadSections() to ready.await()
                 }
             }
+            val sections = withCachedFallback(loaded, cached)
             if (refreshing) viewModelScope.launch { recs.refreshSession(sections.songItems()) }
             emit(sections to (ready == false))
+            save(owner, sections)
             if (ready == false) {
                 // A first sign-in: the service syncs and scores this user's library in the background.
                 while (isReady() != true) delay(PREPARING_POLL_MS)
-                emit(loadSections() to false)
+                val fresh = withCachedFallback(loadSections(), cached)
+                emit(fresh to false)
+                save(owner, fresh)
             }
         }.combine(recs.dismissed) { loaded, dismissed ->
             if (loaded == null) DiscoverState.Loading
@@ -87,6 +96,12 @@ class DiscoverViewModel(private val recs: CoffeeRecs) : ViewModel() {
             }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DiscoverState.Loading)
+
+    /** Keeps the page for next time, unless nothing loaded (offline: the cache stays as it was). */
+    private suspend fun save(owner: String, sections: List<DiscoverSection>) {
+        if (sections.all { it.error != null }) return
+        recs.discoverCache.write(owner, sections.map { CachedSection(it.category.name, it.total, it.items) })
+    }
 
     private suspend fun loadSections() = coroutineScope {
         RecCategory.entries.map { category ->
@@ -119,6 +134,20 @@ class DiscoverViewModel(private val recs: CoffeeRecs) : ViewModel() {
         const val SONG_ROWS = 5
         private const val PREPARING_POLL_MS = 5_000L
     }
+}
+
+/** The cached sections in page order (categories the app no longer has are left out). */
+internal fun cachedSections(cached: List<CachedSection>): List<DiscoverSection> = RecCategory.entries.mapNotNull { category ->
+    cached.firstOrNull { it.category == category.name }?.let { DiscoverSection(category, it.items, it.total) }
+}
+
+/**
+ * [loaded] sections as they came, except failed ones, which show what [cached] has for them
+ * (keeping the error, so the page says some lists didn't load).
+ */
+internal fun withCachedFallback(loaded: List<DiscoverSection>, cached: List<CachedSection>?): List<DiscoverSection> = loaded.map { s ->
+    val old = cached?.firstOrNull { it.category == s.category.name }
+    if (s.error != null && old != null) s.copy(items = old.items, total = old.total) else s
 }
 
 /** A category's whole list, loaded a page at a time as it scrolls. */

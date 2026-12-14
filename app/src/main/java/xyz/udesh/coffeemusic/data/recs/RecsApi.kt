@@ -150,6 +150,9 @@ class RecsApi(val baseUrl: String, private val credentials: SubsonicCredentials)
 
     val username: String get() = credentials.username
 
+    /** The music server this signs in with (Coffee Recs checks the user against it). */
+    val serverUrl: String get() = credentials.url
+
     suspend fun page(path: String, params: List<Pair<String, String>>, offset: Int, limit: Int): RecPage =
             get(path, params + listOf("offset" to "$offset", "limit" to "$limit"), RecPage.serializer())
 

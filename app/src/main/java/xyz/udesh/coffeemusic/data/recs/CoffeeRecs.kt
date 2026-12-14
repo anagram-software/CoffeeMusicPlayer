@@ -1,5 +1,6 @@
 package xyz.udesh.coffeemusic.data.recs
 
+import java.io.File
 import android.content.Context
 import androidx.core.content.edit
 import xyz.udesh.coffeemusic.data.subsonic.SubsonicRepository
@@ -70,6 +71,9 @@ class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /** The Discover page's sections as last loaded (no-backup storage; dropped on disconnecting). */
+    val discoverCache = DiscoverCache(File(context.noBackupFilesDir, "discover.json"))
+
     private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, false))
     private val _url = MutableStateFlow(prefs.getString(KEY_URL, null) ?: DEFAULT_URL)
 
@@ -115,6 +119,7 @@ class CoffeeRecs(context: Context, private val subsonic: SubsonicRepository) {
     /** Turns recommendations off, so nothing is sent to the service (the address stays, for reconnecting). */
     fun disconnect() {
         prefs.edit { putBoolean(KEY_ENABLED, false) }
+        ProcessLifecycleScope.launch { discoverCache.clear() }
         reset()
         _enabled.value = false
     }
