@@ -25,7 +25,7 @@ import xyz.udesh.coffeemusic.ui.compose.discover.DiscoverViewModel
 /** ViewModels of the Compose UI. Parameterised ones take their IDs via parametersOf(...). */
 val composeModule = module {
     viewModel { LibraryViewModel(get()) }
-    viewModel { LibraryOverviewViewModel(get(), get(), get()) }
+    viewModel { LibraryOverviewViewModel(get(), get(), get(), get()) }
     viewModel { HomeViewModel(get(), get(), get()) }
     viewModel { ListeningStatsViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { PlaylistsViewModel(get(), get(), get(), get()) }

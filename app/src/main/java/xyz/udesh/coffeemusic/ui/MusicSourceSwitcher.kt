@@ -3,6 +3,7 @@ package xyz.udesh.coffeemusic.ui
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import xyz.udesh.coffeemusic.data.LibraryPins
 import xyz.udesh.coffeemusic.data.download.DownloadRepository
 import xyz.udesh.coffeemusic.data.source.MusicSource
 import xyz.udesh.coffeemusic.data.source.MusicSourceStore
@@ -21,7 +22,8 @@ class MusicSourceSwitcher(
         private val subsonic: SubsonicRepository,
         private val player: PlayerConnection,
         private val queueStore: QueueStore,
-        private val downloads: DownloadRepository
+        private val downloads: DownloadRepository,
+        private val pins: LibraryPins
 ) {
 
     /** After signing in with SubsonicRepository.signIn: use that server. */
@@ -45,9 +47,10 @@ class MusicSourceSwitcher(
         apply(MusicSource.SERVER)
     }
 
-    /** Signs out; the server's downloads go too (they're its songs, and IDs could clash with another server's). */
+    /** Signs out; the server's downloads and pins go too (they're its items, and IDs could clash with another server's). */
     private fun leaveServer() {
         downloads.removeAll()
+        pins.clearServer()
         if (subsonic.isSignedIn) subsonic.signOut()
     }
 

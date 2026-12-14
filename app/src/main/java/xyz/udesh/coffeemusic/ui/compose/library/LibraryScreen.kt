@@ -1,5 +1,15 @@
 package xyz.udesh.coffeemusic.ui.compose.library
 
+import androidx.compose.runtime.key
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.style.TextOverflow
+import xyz.udesh.coffeemusic.ui.compose.components.PlaylistAccent
+import xyz.udesh.coffeemusic.ui.compose.components.PlaylistArtwork
+import xyz.udesh.coffeemusic.ui.compose.components.icon
+import xyz.udesh.coffeemusic.data.LibraryPins
+import xyz.udesh.coffeemusic.data.resolvePins
 import xyz.udesh.coffeemusic.ui.compose.components.Refresher
 import xyz.udesh.coffeemusic.ui.compose.components.RefreshBox
 import xyz.udesh.coffeemusic.ui.compose.components.RefreshButton
@@ -136,7 +146,8 @@ private const val RECENT_COUNT = 12
  * The Library page for the current music source: the categories as a grouped list, then recently
  * played albums and playlists. Nothing else loads until a category is opened (on a server, each list is network calls).
  */
-class LibraryOverviewViewModel(sourceStore: MusicSourceStore, mediaRepository: MediaRepository, subsonic: SubsonicRepository) : ViewModel() {
+class LibraryOverviewViewModel(sourceStore: MusicSourceStore, mediaRepository: MediaRepository, subsonic: SubsonicRepository,
+        private val pins: LibraryPins) : ViewModel() {
     val isServer = sourceStore.isServer
     private val reload = MutableStateFlow(0)
     fun retry() { reload.value++ }
@@ -167,6 +178,22 @@ class LibraryOverviewViewModel(sourceStore: MusicSourceStore, mediaRepository: M
             } else mediaRepository.observeRecentlyPlayed(RECENT_COUNT).map { LoadState(it) }
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LoadState())
 
+    /**
+     * The pinned albums and playlists, most recently pinned first. User playlists are checked against
+     * the source's playlists (device: Room; server: getPlaylists, refetched after playlist edits), so
+     * renamed ones show their new name and deleted ones drop out; until then (or offline) the pinned snapshot shows.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val pinned: StateFlow<List<RecentItem>> = combine(
+            pins.pins.filterNotNull(),
+            if (isServer) reload.flatMapLatest {
+                subsonic.playlistsVersion.flatMapLatest {
+                    flow<List<Playlist>?> { emit(try { subsonic.playlists() } catch (e: SubsonicException) { null }) }
+                }
+            } else mediaRepository.observePlaylists()
+    ) { pinned, playlists -> resolvePins(pinned, playlists) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private fun serverRecent(subsonic: SubsonicRepository): Flow<LoadState<List<RecentItem>>> = flow {
         val (albums, playlists) = try {
             refresher.track {
@@ -190,6 +217,7 @@ class LibraryOverviewViewModel(sourceStore: MusicSourceStore, mediaRepository: M
 @Composable
 fun LibraryScreen(viewModel: LibraryOverviewViewModel = koinViewModel()) {
     val recent by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
+    val pinned by viewModel.pinned.collectAsStateWithLifecycle()
     val actions = LocalAppActions.current
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     TopLevelScaffold("Library", actions = { RefreshButton(viewModel::refresh, viewModel.isServer) }) { padding ->
@@ -198,7 +226,15 @@ fun LibraryScreen(viewModel: LibraryOverviewViewModel = koinViewModel()) {
             LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item(key = "categories", span = { GridItemSpan(maxLineSpan) }) { CategoryList { actions.openLibraryCategory(it) } }
+                // One item with the categories: a separate one above them would appear out of view on the first pin
+                // (the grid keeps its first visible item in place).
+                item(key = "categories", span = { GridItemSpan(maxLineSpan) }) {
+                    // As far from the categories as "Recently played" is below them.
+                    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        if (pinned.isNotEmpty()) PinnedList(pinned)
+                        CategoryList { actions.openLibraryCategory(it) }
+                    }
+                }
                 item(key = "recent-header", span = { GridItemSpan(maxLineSpan) }) {
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Recently played", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -227,11 +263,76 @@ fun LibraryScreen(viewModel: LibraryOverviewViewModel = koinViewModel()) {
     }
 }
 
+/** Pinned albums and playlists, above the categories: a segmented list of their own, in the same style. */
+@Composable
+private fun PinnedList(items: List<RecentItem>) {
+    val actions = LocalAppActions.current
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        items.forEachIndexed { index, item ->
+            key(item.key) {
+                val rowAnchor = rememberOptionsAnchor()
+                val (onOpen, onOptions, onPlay) = when (item) {
+                    is RecentItem.OfAlbum -> Triple({ actions.openAlbum(item.album) }, { actions.albumOptions(item.album) },
+                            { actions.playAlbum(item.album); Unit })
+                    is RecentItem.OfPlaylist -> Triple({ actions.openPlaylist(item.playlist) }, { actions.playlistOptions(item.playlist) },
+                            { actions.playPlaylist(item.playlist); Unit })
+                }
+                SegmentedListItem(
+                        onClick = onOpen,
+                        onLongClick = rowAnchor.openAtTouch(onOptions),
+                        modifier = rowAnchor.modifier,
+                        shapes = ListItemDefaults.segmentedShapes(index, items.size),
+                        colors = ListItemDefaults.segmentedColors(containerColor = libraryListContainer()),
+                        leadingContent = { PinnedArtwork(item) },
+                        supportingContent = {
+                            // Just the artist for albums, as on the cards.
+                            Text(when (item) {
+                                is RecentItem.OfAlbum -> item.album.artist
+                                is RecentItem.OfPlaylist -> item.playlist.songCount?.let { songCount(it) } ?: "Playlist"
+                            }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        },
+                        trailingContent = {
+                            // The options are a long press away (D-pad: hold the centre button).
+                            IconButton(onClick = onPlay, shapes = IconButtonDefaults.shapes()) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = "Play")
+                            }
+                        }) {
+                    Text(when (item) {
+                        is RecentItem.OfAlbum -> item.album.title
+                        is RecentItem.OfPlaylist -> item.playlist.title
+                    }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinnedArtwork(item: RecentItem) {
+    val modifier = Modifier.size(40.dp)
+    when (item) {
+        is RecentItem.OfAlbum -> AlbumArtwork(item.album, modifier)
+        // Device playlists have no picture: their icon, in a circle like the categories'.
+        is RecentItem.OfPlaylist -> PlaylistAccent(item.playlist) {
+            PlaylistArtwork(item.playlist, modifier) { m ->
+                Box(m.clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                    Icon(item.playlist.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+/** The Library page's lists: the surface with a hint of the section's accent. */
+@Composable
+private fun libraryListContainer() =
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.10f).compositeOver(MaterialTheme.colorScheme.surfaceContainer)
+
 /** The categories as a Material 3 Expressive segmented list, with a hint of the section's accent. */
 @Composable
 private fun CategoryList(onOpen: (LibraryCategory) -> Unit) {
     val categories = LibraryCategory.entries
-    val container = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f).compositeOver(MaterialTheme.colorScheme.surfaceContainer)
+    val container = libraryListContainer()
     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         categories.forEachIndexed { index, category ->
             SegmentedListItem(

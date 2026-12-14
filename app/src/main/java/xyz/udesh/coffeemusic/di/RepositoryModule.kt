@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import xyz.udesh.coffeemusic.data.DataRepository
+import xyz.udesh.coffeemusic.data.LibraryPins
 import xyz.udesh.coffeemusic.data.MediaRepository
 import xyz.udesh.coffeemusic.data.source.MusicSourceStore
 import xyz.udesh.coffeemusic.data.download.DownloadRepository
@@ -66,7 +67,9 @@ val repositoryModule = module {
     single { MotionArtwork(get(), get(), get()) }
     single { DataUsage(get()) }
 
-    single { MusicSourceSwitcher(get(), get(), get(), get(), get(), get()) }
+    single { MusicSourceSwitcher(get(), get(), get(), get(), get(), get(), get()) }
+
+    single { LibraryPins(get(), get()) }
 
     single { QueueStore(get(), get(), get()) }
 

@@ -1,5 +1,6 @@
 package xyz.udesh.coffeemusic.ui.compose
 
+import xyz.udesh.coffeemusic.data.Pin
 import xyz.udesh.coffeemusic.ui.compose.components.hasNoTouchscreen
 import android.content.Context
 import android.content.Intent
@@ -57,7 +58,9 @@ sealed interface OptionsTarget {
     data class ForCollection(val title: String, val songs: List<Song>, val playlist: Playlist? = null,
                              val extras: List<OptionsExtra> = emptyList(), val fromPlaylistPage: Boolean = false,
                              /** A server album's ID: "Add to library" for its provider songs goes through it. */
-                             val albumId: String? = null) : OptionsTarget
+                             val albumId: String? = null,
+                             /** An album or playlist that can be pinned to the Library page. */
+                             val pin: Pin? = null) : OptionsTarget
     /** A menu of its own actions, in groups (for items that aren't songs, such as recommendations). */
     data class Custom(val groups: List<List<OptionsExtra>>) : OptionsTarget
 }
@@ -200,7 +203,7 @@ class AppActions(
         val provider = externalProvider(missing.first().remoteId) ?: "the streaming service"
         message("Adding \"$title\": downloading ${songCount(missing.size)} from $provider")
     }
-    fun albumOptions(album: Album) = showMenu { OptionsTarget.ForCollection(album.title, albumSongs(album), albumId = album.remoteId) }
+    fun albumOptions(album: Album) = showMenu { OptionsTarget.ForCollection(album.title, albumSongs(album), albumId = album.remoteId, pin = Pin.of(album)) }
     fun artistOptions(artist: Artist) = showMenu { OptionsTarget.ForCollection(artist.name, artistSongs(artist)) }
     fun genreOptions(genre: Genre) = showMenu {
         OptionsTarget.ForCollection(genre.name, if (genre.remote) subsonic.genreSongs(genre.name) else mediaRepository.loadGenreSongs(genre.id))
@@ -210,7 +213,7 @@ class AppActions(
         PlaylistPlays.record(playlist)
     }
     fun playlistOptions(playlist: Playlist) = showMenu {
-        OptionsTarget.ForCollection(playlist.title, playlistSongs(playlist), playlist.takeIf { it.type == Playlist.USER })
+        OptionsTarget.ForCollection(playlist.title, playlistSongs(playlist), playlist.takeIf { it.type == Playlist.USER }, pin = Pin.of(playlist))
     }
 
     /** Opens an options menu at the current [menuAnchor] (captured now, as loading the songs may take a moment). */
@@ -250,14 +253,14 @@ class AppActions(
     }
     /** The playing song as a story image, to save or share (from the full player). */
     fun shareStory(song: Song) { dialog = AppDialog.ShareStory(song) }
-    fun collectionOptions(title: String, songs: List<Song>, extras: List<OptionsExtra> = emptyList(), albumId: String? = null) {
-        menu = OptionsMenu(OptionsTarget.ForCollection(title, songs, extras = extras, albumId = albumId), menuAnchor)
+    fun collectionOptions(title: String, songs: List<Song>, extras: List<OptionsExtra> = emptyList(), albumId: String? = null, pin: Pin? = null) {
+        menu = OptionsMenu(OptionsTarget.ForCollection(title, songs, extras = extras, albumId = albumId, pin = pin), menuAnchor)
     }
     fun customOptions(groups: List<List<OptionsExtra>>) { menu = OptionsMenu(OptionsTarget.Custom(groups), menuAnchor) }
     /** Options for the open playlist page (deleting the playlist goes back). */
     fun playlistPageOptions(playlist: Playlist, songs: List<Song>) {
         menu = OptionsMenu(OptionsTarget.ForCollection(playlist.title, songs, playlist.takeIf { it.type == Playlist.USER },
-                fromPlaylistPage = true), menuAnchor)
+                fromPlaylistPage = true, pin = Pin.of(playlist)), menuAnchor)
     }
     fun addToPlaylist(songs: List<Song>, excludePlaylistId: Long? = null, onAdded: ((String) -> Unit)? = null) {
         if (songs.isNotEmpty()) dialog = AppDialog.AddToPlaylist(songs, excludePlaylistId, onAdded)

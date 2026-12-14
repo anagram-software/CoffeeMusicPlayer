@@ -1,5 +1,6 @@
 package xyz.udesh.coffeemusic.ui.compose.components
 
+import xyz.udesh.coffeemusic.data.LibraryPins
 import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
@@ -283,6 +286,8 @@ private fun collectionActions(target: OptionsTarget.ForCollection, actions: AppA
     // Streaming-provider songs (Octo-Fiesta) get added to the library instead of downloaded.
     val (external, downloadable) = songs.partition { it.isExternal }
     val summary = downloadSummary(downloadable, downloads)
+    val libraryPins = koinInject<LibraryPins>()
+    val pins = libraryPins.pins.collectAsStateWithLifecycle().value.orEmpty()
     return listOf(
             listOf(
                     MenuAction(Icons.Default.PlayArrow, "Play") { actions.play(songs) },
@@ -297,7 +302,11 @@ private fun collectionActions(target: OptionsTarget.ForCollection, actions: AppA
                     MenuAction(Icons.Default.Download, "Download") { actions.download(downloadable) }
                             .takeIf { summary.total > 0 && summary.done + summary.active < summary.total },
                     MenuAction(Icons.Default.DownloadDone, "Remove downloads") { actions.removeDownloads(downloadable) }
-                            .takeIf { summary.done + summary.active > 0 }),
+                            .takeIf { summary.done + summary.active > 0 },
+                    target.pin?.let { pin ->
+                        if (pins.any { it.key == pin.key }) MenuAction(Icons.Outlined.PushPin, "Unpin from Library") { libraryPins.unpin(pin.key) }
+                        else MenuAction(Icons.Default.PushPin, "Pin to Library") { libraryPins.pin(pin); actions.message("Pinned to Library") }
+                    }),
             target.playlist?.takeIf { !it.readonly }?.let { playlist ->
                 listOf(
                         MenuAction(Icons.Default.Edit, "Rename playlist") { actions.renamePlaylist(playlist) },

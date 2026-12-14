@@ -1,5 +1,7 @@
 package xyz.udesh.coffeemusic.ui.compose.detail
 
+import xyz.udesh.coffeemusic.data.LibraryPins
+import xyz.udesh.coffeemusic.data.Pin
 import xyz.udesh.coffeemusic.ui.compose.components.fadingTopAppBarColors
 import xyz.udesh.coffeemusic.ui.compose.components.TopBarScroll
 import xyz.udesh.coffeemusic.ui.compose.components.LocalTopBarScroll
@@ -96,6 +98,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import org.koin.compose.koinInject
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -385,10 +388,10 @@ private fun PlayButtons(songs: List<Song>) {
 
 /** Overflow button opening the collection options menu (play next, queue, add to playlist...). */
 @Composable
-private fun CollectionMenuButton(title: String, songs: List<Song>, albumId: String? = null) {
+private fun CollectionMenuButton(title: String, songs: List<Song>, albumId: String? = null, pin: Pin? = null) {
     val actions = LocalAppActions.current
     val anchor = rememberOptionsAnchor()
-    IconButton(onClick = anchor.open { actions.collectionOptions(title, songs, albumId = albumId) }, enabled = songs.isNotEmpty(), modifier = anchor.modifier) {
+    IconButton(onClick = anchor.open { actions.collectionOptions(title, songs, albumId = albumId, pin = pin) }, enabled = songs.isNotEmpty(), modifier = anchor.modifier) {
         Icon(Icons.Default.MoreVert, contentDescription = "More options")
     }
 }
@@ -444,10 +447,17 @@ private fun AlbumDetailContent(viewModel: AlbumDetailViewModel, artwork: Any, al
     val actions = LocalAppActions.current
     val listState = rememberLazyListState()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val pins = koinInject<LibraryPins>()
     HeaderScaffold(title, listState, actions = {
         if (remoteId != null) DownloadButton(songs.orEmpty())
         SortMenu(SortSettings.albumSongs.group(SongSortOptions, sort))
-        CollectionMenuButton(title, songs.orEmpty(), albumId = remoteId)
+        // Pinning keeps the album's current details (the server's cover art ID changes with the artwork).
+        val pin = songs?.firstOrNull()?.let { first ->
+            Pin.of(Album(albumId, title, first.artistName, songs.orEmpty().firstNotNullOfOrNull { it.year.takeIf { y -> y > 0 } } ?: 0, 0,
+                    remoteId, (artwork as? CoverArt)?.id))
+        }
+        LaunchedEffect(pin) { pin?.let(pins::update) }
+        CollectionMenuButton(title, songs.orEmpty(), albumId = remoteId, pin = pin)
     }, refreshing = refreshing, onRefresh = if (remoteId != null) viewModel::refresh else null) { padding ->
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding) {
             item(key = "header") {
