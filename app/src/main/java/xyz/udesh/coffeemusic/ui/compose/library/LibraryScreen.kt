@@ -1,5 +1,8 @@
 package xyz.udesh.coffeemusic.ui.compose.library
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.runtime.key
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.IconButtonDefaults
@@ -292,8 +295,13 @@ private fun PinnedList(items: List<RecentItem>) {
                             }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         },
                         trailingContent = {
-                            // The options are a long press away (D-pad: hold the centre button).
-                            IconButton(onClick = onPlay, shapes = IconButtonDefaults.shapes()) {
+                            // The cards' round play button: white with a dark icon (dark with a light one on light
+                            // surfaces, where white wouldn't show). The options are a long press away (D-pad: hold the centre button).
+                            val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                            FilledTonalIconButton(onClick = onPlay, shapes = IconButtonDefaults.shapes(),
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = if (dark) Color.White else MaterialTheme.colorScheme.inverseSurface,
+                                            contentColor = if (dark) Color.Black else MaterialTheme.colorScheme.inverseOnSurface)) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = "Play")
                             }
                         }) {

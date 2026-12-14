@@ -115,7 +115,6 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.scaleIn
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.focus.FocusRequester
@@ -368,27 +367,32 @@ private fun backdropRequest(context: Context, model: Any?) = ImageRequest.Builde
 
 @Composable
 private fun ArtOrLyrics(artwork: Any?, motion: MotionClip?, hideArtwork: Boolean, playing: Boolean, showLyrics: Boolean, modifier: Modifier) {
-    // The default transition, without clipping to the bounds (which would cut off the artwork's shadow).
-    AnimatedContent(showLyrics, modifier = modifier, label = "artwork", transitionSpec = {
-        (fadeIn(tween(220, delayMillis = 90)) + scaleIn(tween(220, delayMillis = 90), initialScale = 0.92f))
-                .togetherWith(fadeOut(tween(90))).using(SizeTransform(clip = false))
-    }) { lyrics ->
-        // The lyrics card casts the artwork's shadow too, so switching between them keeps the same depth.
-        if (lyrics) LyricsPanel(Modifier.fillMaxSize().artworkShadow())
-        // A soft shadow under the artwork lifts it off the backdrop (it stays put while the artwork cross-fades).
-        // Hidden while a Canvas fills the player: the space stays, so the controls don't move.
-        else Crossfade(hideArtwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "artwork shown") { hidden ->
-            if (!hidden) Box(Modifier.fillMaxSize().artworkShadow()) {
-                Crossfade(artwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "song artwork") { model ->
-                    ArtworkImage(model, Icons.Default.MusicNote, Modifier.fillMaxSize(), MaterialTheme.shapes.large)
+    // One shadow under both, so it stays put while they switch. It goes only while a Canvas fills the player
+    // (the artwork hidden, fading like it; the space stays, so the controls don't move).
+    val shadowAlpha by animateFloatAsState(if (showLyrics || !hideArtwork) 1f else 0f, SongChangeFade.spec(), label = "artwork shadow")
+    Box(modifier) {
+        Box(Modifier.matchParentSize().graphicsLayer { alpha = shadowAlpha }.artworkShadow())
+        // A cross-fade: the incoming side fades in over the outgoing one, which stays opaque until then (so the
+        // shadow's fill never shows through); without clipping to the bounds (which would cut off the shadow).
+        AnimatedContent(showLyrics, Modifier.fillMaxSize(), label = "artwork", transitionSpec = {
+            fadeIn(tween(LyricsFadeMs)).togetherWith(fadeOut(tween(90, delayMillis = LyricsFadeMs))).using(SizeTransform(clip = false))
+        }) { lyrics ->
+            if (lyrics) LyricsPanel(Modifier.fillMaxSize())
+            else Crossfade(hideArtwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "artwork shown") { hidden ->
+                if (!hidden) Box(Modifier.fillMaxSize()) {
+                    Crossfade(artwork, Modifier.fillMaxSize(), animationSpec = SongChangeFade.spec(), label = "song artwork") { model ->
+                        ArtworkImage(model, Icons.Default.MusicNote, Modifier.fillMaxSize(), MaterialTheme.shapes.large)
+                    }
+                    // The album's square motion artwork, over the cover once it plays.
+                    MotionArtworkVideo(motion, playing, Modifier.fillMaxSize(), MaterialTheme.shapes.large)
                 }
-                // The album's square motion artwork, over the cover once it plays.
-                MotionArtworkVideo(motion, playing, Modifier.fillMaxSize(), MaterialTheme.shapes.large)
             }
         }
     }
 }
 
+/** How long the artwork and the lyrics take to cross-fade. */
+private const val LyricsFadeMs = 300
 
 /**
  * The artwork to show for [song]. When the song changes, the previous artwork stays until the next
@@ -580,18 +584,23 @@ private fun Controls(state: PlayerUiState, song: Song, viewModel: NowPlayingView
                 RepeatButton(state)
             }
             Spacer(Modifier.height(20.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                if (lyricsAvailable) TextButton(onClick = { viewModel.toggleLyrics() }) {
-                    Icon(Icons.Default.Lyrics, contentDescription = null); Spacer(Modifier.size(8.dp))
-                    Text(if (showLyrics) "Artwork" else "Lyrics")
+            // Lyrics and Up next centred in equal halves either side, so the output button sits under play/pause.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    if (lyricsAvailable) TextButton(onClick = { viewModel.toggleLyrics() }) {
+                        Icon(Icons.Default.Lyrics, contentDescription = null); Spacer(Modifier.size(8.dp))
+                        Text(if (showLyrics) "Artwork" else "Lyrics")
+                    }
                 }
                 val context = LocalContext.current
                 IconButton(onClick = { AudioOutput.showSwitcher(context) }, shapes = IconButtonDefaults.shapes()) {
                     Icon(Icons.Default.Cast, contentDescription = "Audio output", tint = MaterialTheme.colorScheme.primary)
                 }
-                TextButton(onClick = onQueue) {
-                    Icon(xyz.udesh.coffeemusic.ui.compose.components.QueueIcon, contentDescription = null); Spacer(Modifier.size(8.dp))
-                    Text("Up next")
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    TextButton(onClick = onQueue) {
+                        Icon(xyz.udesh.coffeemusic.ui.compose.components.QueueIcon, contentDescription = null); Spacer(Modifier.size(8.dp))
+                        Text("Up next")
+                    }
                 }
             }
         }
